@@ -1,0 +1,348 @@
+#!/usr/bin/env node
+// Tests the Helm chart without a cluster: helm lint, rendering with the CI values,
+// invariants on the rendered manifests (security context, no Secrets, network policies),
+// values that must be refused, and Kubernetes schema validation when kubeconform is on PATH.
+//
+// Uses a local `helm` when available, otherwise the pinned alpine/helm image via docker.
+// Never talks to a cluster: no kubeconfig is read.
+//
+// Usage: pnpm test:helm
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseAllDocuments } from 'yaml';
+
+const HELM_IMAGE =
+  'alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67';
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const chart = join(root, 'deploy', 'helm', 'vulnfleet');
+
+type Manifest = {
+  kind: string;
+  metadata: { name: string; annotations?: Record<string, string> };
+} & Record<string, unknown>;
+type Json = Record<string, unknown>;
+
+const localHelm = !spawnSync('helm', ['version', '--short'], { stdio: 'ignore' }).error;
+
+function helm(args: string[]): { status: number; stdout: string; stderr: string } {
+  const command = localHelm ? 'helm' : 'docker';
+  const fullArgs = localHelm
+    ? [...args.map((arg) => arg.replace('@chart', chart))]
+    : [
+        'run',
+        '--rm',
+        '--network',
+        'none',
+        '-v',
+        `${chart}:/chart:ro`,
+        '-w',
+        '/chart',
+        HELM_IMAGE,
+        ...args.map((arg) => arg.replace(`@chart`, '/chart').replace(chart, '/chart')),
+      ];
+  const result = spawnSync(command, fullArgs, {
+    encoding: 'utf8',
+    env: { ...process.env, KUBECONFIG: '/dev/null' },
+  });
+  if (result.error) throw result.error;
+  return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
+}
+
+function render(valuesFile: string, extra: string[] = []): Manifest[] {
+  const result = helm([
+    'template',
+    'vf',
+    '@chart',
+    '--namespace',
+    'vulnfleet',
+    '-f',
+    `@chart/ci/${valuesFile}`,
+    ...extra,
+  ]);
+  assert.equal(result.status, 0, `helm template failed:\n${result.stderr}`);
+  return parseAllDocuments(result.stdout)
+    .map((document) => document.toJSON() as Manifest | null)
+    .filter((manifest): manifest is Manifest => manifest !== null);
+}
+
+function refuses(description: string, extra: string[], message: RegExp): void {
+  const result = helm([
+    'template',
+    'vf',
+    '@chart',
+    '-f',
+    '@chart/ci/minimal-values.yaml',
+    ...extra,
+  ]);
+  assert.notEqual(result.status, 0, `expected the chart to refuse: ${description}`);
+  assert.match(result.stderr, message, `unexpected error for: ${description}\n${result.stderr}`);
+  pass(`refuses ${description}`);
+}
+
+let passed = 0;
+function pass(name: string): void {
+  passed += 1;
+  console.log(`  ok  ${name}`);
+}
+
+const get = (value: unknown, ...path: string[]): unknown =>
+  path.reduce<unknown>((current, key) => (current as Json | undefined)?.[key], value);
+
+function podSpecOf(manifest: Manifest): Json {
+  return get(manifest, 'spec', 'template', 'spec') as Json;
+}
+
+function checkWorkloads(manifests: Manifest[], label: string): void {
+  const workloads = manifests.filter((m) => m.kind === 'Deployment' || m.kind === 'Job');
+  assert.equal(workloads.length, 4, 'web, api, collector deployments and the migrate job');
+  for (const workload of workloads) {
+    const name = `${workload.kind}/${workload.metadata.name}`;
+    const pod = podSpecOf(workload);
+    assert.equal(pod['automountServiceAccountToken'], false, `${name}: no service account token`);
+    assert.equal(get(pod, 'securityContext', 'runAsNonRoot'), true, `${name}: runAsNonRoot`);
+    assert.equal(
+      get(pod, 'securityContext', 'seccompProfile', 'type'),
+      'RuntimeDefault',
+      `${name}: seccomp`,
+    );
+    assert.equal(typeof get(pod, 'securityContext', 'runAsUser'), 'number', `${name}: numeric UID`);
+    for (const container of pod['containers'] as Json[]) {
+      const context = container['securityContext'] as Json;
+      assert.equal(context['readOnlyRootFilesystem'], true, `${name}: read-only root filesystem`);
+      assert.equal(context['allowPrivilegeEscalation'], false, `${name}: no privilege escalation`);
+      assert.deepEqual(
+        get(context, 'capabilities', 'drop'),
+        ['ALL'],
+        `${name}: drops all capabilities`,
+      );
+      assert.ok(get(container, 'resources', 'requests', 'memory'), `${name}: memory request`);
+      assert.ok(get(container, 'resources', 'limits', 'memory'), `${name}: memory limit`);
+      assert.ok(get(container, 'resources', 'limits', 'cpu'), `${name}: cpu limit`);
+      if (workload.kind === 'Deployment') {
+        assert.ok(container['livenessProbe'], `${name}: liveness probe`);
+        assert.ok(container['readinessProbe'], `${name}: readiness probe`);
+      }
+      for (const variable of (container['env'] as Json[] | undefined) ?? []) {
+        if (
+          ['DATABASE_URL', 'TOKEN_ENCRYPTION_KEYS', 'OIDC_CLIENT_SECRET'].includes(
+            variable['name'] as string,
+          )
+        ) {
+          assert.equal(
+            variable['value'],
+            undefined,
+            `${name}: ${String(variable['name'])} only from a Secret`,
+          );
+          assert.ok(get(variable, 'valueFrom', 'secretKeyRef', 'name'), `${name}: secretKeyRef`);
+        }
+      }
+    }
+  }
+  pass(`${label}: hardened pods (non-root, read-only, no capabilities, limits, probes, no token)`);
+
+  assert.ok(!manifests.some((m) => m.kind === 'Secret'), 'the chart never creates a Secret');
+  pass(`${label}: no Secret is created`);
+
+  const config = manifests.find((m) => m.kind === 'ConfigMap');
+  assert.equal(get(config, 'data', 'NODE_ENV'), 'production');
+  assert.equal(get(config, 'data', 'AUTH_MODE'), 'session');
+  assert.equal(get(config, 'data', 'SESSION_COOKIE_SECURE'), 'true');
+  assert.equal(get(config, 'data', 'CLUSTER_URL_ALLOW_LOOPBACK'), 'false');
+  const configText = JSON.stringify(config);
+  for (const secret of ['DATABASE_URL', 'TOKEN_ENCRYPTION_KEYS', 'OIDC_CLIENT_SECRET']) {
+    assert.ok(!configText.includes(`"${secret}"`), `${secret} is not in the ConfigMap`);
+  }
+  pass(`${label}: production configuration without secrets`);
+
+  const job = manifests.find((m) => m.kind === 'Job');
+  assert.equal(job?.metadata.annotations?.['helm.sh/hook'], 'pre-install,pre-upgrade');
+  pass(`${label}: migrations run in a pre-install/pre-upgrade Job`);
+}
+
+function policies(manifests: Manifest[]): Map<string, Json> {
+  return new Map(
+    manifests
+      .filter((m) => m.kind === 'NetworkPolicy')
+      .map((m) => [m.metadata.name, m.spec as Json]),
+  );
+}
+
+function checkNetworkPolicies(manifests: Manifest[]): void {
+  const byName = policies(manifests);
+  const deny = byName.get('vf-vulnfleet-default-deny');
+  assert.ok(deny, 'default deny policy');
+  assert.deepEqual(deny['policyTypes'], ['Ingress', 'Egress']);
+  assert.equal(deny['ingress'], undefined);
+  assert.equal(deny['egress'], undefined);
+  pass('network: default deny for ingress and egress');
+
+  const cidrs = (spec: Json | undefined): string[] =>
+    ((spec?.['egress'] as Json[] | undefined) ?? []).flatMap((rule) =>
+      ((rule['to'] as Json[] | undefined) ?? []).map((peer) =>
+        typeof get(peer, 'ipBlock', 'cidr') === 'string'
+          ? (get(peer, 'ipBlock', 'cidr') as string)
+          : 'selector',
+      ),
+    );
+  assert.deepEqual(cidrs(byName.get('vf-vulnfleet-api')), ['10.20.0.5/32', '203.0.113.10/32']);
+  assert.ok(
+    !cidrs(byName.get('vf-vulnfleet-api')).some(
+      (cidr) => cidr.startsWith('10.30.') || cidr.startsWith('198.51.100.'),
+    ),
+  );
+  pass('network: the api reaches the database and the OIDC issuer, never a cluster');
+
+  assert.deepEqual(cidrs(byName.get('vf-vulnfleet-collector')), [
+    '10.20.0.5/32',
+    '10.30.0.0/16',
+    '198.51.100.0/24',
+  ]);
+  pass('network: the collector reaches the database and the cluster APIs');
+
+  const web = byName.get('vf-vulnfleet-web');
+  assert.deepEqual(cidrs(web), ['selector']);
+  const webTarget = ((web?.['egress'] as Json[])[0]?.['to'] as Json[])[0];
+  assert.equal(get(webTarget, 'podSelector', 'matchLabels', 'app.kubernetes.io/component'), 'api');
+  pass('network: the web reaches only the api');
+
+  assert.deepEqual(cidrs(byName.get('vf-vulnfleet-migrate')), ['10.20.0.5/32']);
+  assert.equal(byName.get('vf-vulnfleet-migrate')?.['ingress'], undefined);
+  pass('network: the migrate job reaches only the database');
+
+  for (const name of ['vf-vulnfleet-api', 'vf-vulnfleet-collector']) {
+    const ingress = (byName.get(name)?.['ingress'] as Json[])[0];
+    const ports = (ingress?.['ports'] as Json[]).map((port) => port['port']);
+    assert.deepEqual(ports, [name.endsWith('api') ? 3000 : 3001]);
+  }
+  pass('network: metrics scrape only on the component port');
+}
+
+function checkMinimal(manifests: Manifest[]): void {
+  const byName = policies(manifests);
+  assert.ok(
+    !manifests.some((m) =>
+      ['Ingress', 'ServiceMonitor', 'PrometheusRule', 'HorizontalPodAutoscaler'].includes(m.kind),
+    ),
+  );
+  // No OIDC: the api has egress to the database only.
+  const apiEgress = byName.get('vf-vulnfleet-api')?.['egress'] as Json[];
+  assert.equal(apiEgress.length, 1);
+  pass('minimal: optional resources off, api egress limited to the database');
+
+  const withoutDestinations = render('minimal-values.yaml', [
+    '--set',
+    'networkPolicy.database.to=null',
+    '--set',
+    'networkPolicy.clusterApis.to=null',
+  ]);
+  const closed = policies(withoutDestinations);
+  for (const name of ['vf-vulnfleet-api', 'vf-vulnfleet-collector', 'vf-vulnfleet-migrate']) {
+    assert.equal(
+      closed.get(name)?.['egress'],
+      undefined,
+      `${name}: nothing allowed without destinations`,
+    );
+  }
+  pass('minimal: without destinations nothing is allowed (deny by default)');
+}
+
+function checkFull(manifests: Manifest[]): void {
+  const images = manifests
+    .filter((m) => m.kind === 'Deployment' || m.kind === 'Job')
+    .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
+  assert.ok(
+    images.includes(
+      'registry.example.com/platform/vulnfleet-api:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+    ),
+  );
+  pass('full: images pinned by tag and digest');
+  const ingress = manifests.find((m) => m.kind === 'Ingress');
+  assert.equal(get(ingress, 'spec', 'tls', '0', 'secretName'), 'vulnfleet-tls');
+  assert.equal(
+    get(ingress, 'spec', 'rules', '0', 'http', 'paths', '0', 'backend', 'service', 'name'),
+    'vf-vulnfleet-web',
+  );
+  pass('full: Ingress with TLS, routed to the web only');
+  const monitor = manifests.find((m) => m.kind === 'ServiceMonitor');
+  assert.equal(get(monitor, 'spec', 'endpoints', '0', 'path'), '/metrics');
+  assert.ok(manifests.some((m) => m.kind === 'PrometheusRule'));
+  pass('full: ServiceMonitor and PrometheusRule');
+}
+
+console.log(`Helm chart tests (${localHelm ? 'local helm' : HELM_IMAGE.split('@')[0]})`);
+for (const values of ['minimal-values.yaml', 'full-values.yaml']) {
+  const lint = helm(['lint', '--strict', '@chart', '-f', `@chart/ci/${values}`]);
+  assert.equal(lint.status, 0, `helm lint failed:\n${lint.stdout}${lint.stderr}`);
+  pass(`helm lint --strict (${values})`);
+}
+const minimal = render('minimal-values.yaml');
+const full = render('full-values.yaml');
+checkWorkloads(minimal, 'minimal');
+checkWorkloads(full, 'full');
+checkNetworkPolicies(full);
+checkMinimal(minimal);
+checkFull(full);
+
+refuses(
+  'a missing Secret reference',
+  ['--set', 'secrets.existingSecret='],
+  /secrets\.existingSecret is required/,
+);
+refuses(
+  'a plain-http public URL',
+  ['--set', 'config.publicUrl=http://vulnfleet.example.com'],
+  /publicUrl/,
+);
+refuses(
+  'a writable root filesystem',
+  ['--set', 'containerSecurityContext.readOnlyRootFilesystem=false'],
+  /readOnlyRootFilesystem/,
+);
+refuses(
+  'overriding AUTH_MODE through extraEnv',
+  ['--set', 'config.extraEnv[0].name=AUTH_MODE', '--set', 'config.extraEnv[0].value=dev'],
+  /extraEnv/,
+);
+refuses('an invalid image digest', ['--set', 'api.image.digest=latest'], /digest/);
+refuses('OIDC without an issuer', ['--set', 'oidc.enabled=true'], /oidc\.issuerUrl is required/);
+refuses(
+  'a plain-http OIDC issuer',
+  ['--set', 'oidc.enabled=true', '--set', 'oidc.issuerUrl=http://sso.example.com'],
+  /issuerUrl/,
+);
+
+const kubeconform = !spawnSync('kubeconform', ['-v'], { stdio: 'ignore' }).error;
+if (kubeconform) {
+  const directory = mkdtempSync(join(tmpdir(), 'vulnfleet-helm-'));
+  try {
+    const files = ['minimal-values.yaml', 'full-values.yaml'].map((values) => {
+      const file = join(directory, values);
+      writeFileSync(file, helm(['template', 'vf', '@chart', '-f', `@chart/ci/${values}`]).stdout);
+      return file;
+    });
+    const result = spawnSync(
+      'kubeconform',
+      [
+        '-strict',
+        '-summary',
+        '-schema-location',
+        'default',
+        '-schema-location',
+        'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json',
+        ...files,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    pass(`kubeconform: ${result.stdout.trim().split('\n').at(-1) ?? ''}`);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+} else {
+  console.log('  --  kubeconform not on PATH: Kubernetes schema validation skipped');
+}
+console.log(`${passed} checks passed`);

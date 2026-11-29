@@ -1,0 +1,12 @@
+# Smallest working configuration (used by the chart tests).
+secrets:
+  existingSecret: vulnfleet
+config:
+  publicUrl: https://vulnfleet.example.com
+networkPolicy:
+  database:
+    to:
+      - ipBlock: { cidr: 10.20.0.5/32 }
+  clusterApis:
+    to:
+      - ipBlock: { cidr: 10.30.0.0/16 }

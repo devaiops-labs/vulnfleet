@@ -1,0 +1,8 @@
+pnpm-lock.yaml
+dist/
+coverage/
+apps/api/src/generated/
+deploy/keycloak/*.json
+CLAUDE.md
+deploy/helm/vulnfleet/templates/
+apps/api/test/load/results/

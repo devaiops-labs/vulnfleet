@@ -1,0 +1,25 @@
+Vulnfleet {{ .Chart.AppVersion }} is installed as "{{ .Release.Name }}" in "{{ .Release.Namespace }}".
+
+Portal: {{ .Values.config.publicUrl }}
+
+Create the first platform admin (the password is read from a hidden prompt):
+
+  kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "vulnfleet.component" (dict "root" $ "component" "api") }} -- node dist/cli.js users create --username admin --admin
+{{- if .Values.networkPolicy.enabled }}
+{{- if not .Values.networkPolicy.database.to }}
+
+WARNING: networkPolicy.database.to is empty, so api, collector, and migrate cannot
+reach PostgreSQL. Set it to the database address, for example:
+  networkPolicy.database.to[0].ipBlock.cidr=10.20.0.5/32
+{{- end }}
+{{- if not .Values.networkPolicy.clusterApis.to }}
+
+WARNING: networkPolicy.clusterApis.to is empty, so the collector cannot reach any
+monitored cluster. List the API server addresses of your clusters.
+{{- end }}
+{{- if and .Values.oidc.enabled (not .Values.networkPolicy.oidc.to) }}
+
+WARNING: oidc.enabled=true but networkPolicy.oidc.to is empty, so the api cannot reach
+the OIDC issuer.
+{{- end }}
+{{- end }}

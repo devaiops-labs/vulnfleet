@@ -1,0 +1,97 @@
+# Cluster RBAC
+
+Apply [`vulnfleet-reader.yaml`](vulnfleet-reader.yaml) to **each monitored cluster**. It
+creates:
+
+| Resource           | Name                                      | Purpose                                            |
+| ------------------ | ----------------------------------------- | -------------------------------------------------- |
+| Namespace          | `vulnfleet-system`                        | Holds the ServiceAccount and its token             |
+| ServiceAccount     | `vulnfleet-system/vulnfleet-reader`       | Identity used by the Vulnfleet collector           |
+| ClusterRole        | `vulnfleet-reader`                        | `get`, `list`, `watch` on the two report CRDs only |
+| ClusterRoleBinding | `vulnfleet-reader`                        | Binds the role to the ServiceAccount               |
+| Secret             | `vulnfleet-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token`   |
+
+The role covers `vulnerabilityreports` and `clustervulnerabilityreports` in the
+`aquasecurity.github.io` group. It grants no access to Secrets, Pods, or any other resource.
+
+> Run these commands with a kubeconfig context that points to the cluster you are
+> onboarding. Double-check `kubectl config current-context` first.
+
+## 1. Apply
+
+```bash
+kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
+```
+
+## 2. Verify the permissions
+
+```bash
+SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
+kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA        # yes
+kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as=$SA    # yes
+kubectl auth can-i list secrets -A --as=$SA                                           # no
+kubectl auth can-i list pods -A --as=$SA                                              # no
+```
+
+## 3. Extract the values for registration
+
+```bash
+# API server URL as seen from the Vulnfleet collector (must be reachable over HTTPS)
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo
+
+# CA certificate (PEM)
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.ca\.crt}' | base64 -d > cluster-ca.pem
+
+# ServiceAccount token
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt
+```
+
+### Amazon EKS
+
+On EKS the ServiceAccount token works as on any cluster: Vulnfleet needs no IAM credentials
+and no `aws-auth` or access entry. You can take the endpoint and CA from EKS instead:
+
+```bash
+aws eks describe-cluster --name <cluster> --query 'cluster.endpoint' --output text
+aws eks describe-cluster --name <cluster> \
+  --query 'cluster.certificateAuthority.data' --output text | base64 -d > cluster-ca.pem
+```
+
+With a private endpoint, run the collector in a network that can reach it and allow HTTPS
+from the collector in the cluster security group.
+
+Register the cluster in Vulnfleet (Administration > Clusters, or `POST /api/v1/admin/clusters`)
+with the URL, the content of `cluster-ca.pem`, and the token. Then **delete the local files**:
+
+```bash
+shred -u cluster-token.txt 2>/dev/null || rm -f cluster-token.txt
+rm -f cluster-ca.pem
+```
+
+The token is write-only in Vulnfleet: it is encrypted at rest and never returned by the API.
+
+## 4. Rotate the token
+
+Rotation replaces the token without downtime longer than one sync interval:
+
+```bash
+kubectl -n vulnfleet-system delete secret vulnfleet-reader-token
+kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml   # re-creates the Secret
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt
+```
+
+Deleting the Secret invalidates the old token immediately. Upload the new one with
+`PUT /api/v1/admin/clusters/{id}/token` (or the admin screen), then delete the local file.
+Until the new token is uploaded, syncs fail with `401 Unauthorized` and **no data is deleted**:
+the portal keeps showing the last successful data, marked as stale.
+
+Rotate at least yearly, and immediately if the token may have leaked.
+
+## 5. Remove
+
+```bash
+kubectl delete -f deploy/cluster-rbac/vulnfleet-reader.yaml
+```

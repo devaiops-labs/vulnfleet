@@ -1,0 +1,154 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "annotations": {
+      "trivy-operator.aquasecurity.github.io/report-ttl": "24h0m0s"
+    },
+    "creationTimestamp": "2026-11-28T21:37:50Z",
+    "generation": 1,
+    "labels": {
+      "app.kubernetes.io/managed-by": "trivy-operator",
+      "resource-spec-hash": "5f7c9d8b6a",
+      "trivy-operator.container.name": "keycloak",
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "keycloak-6b8f9c7d5",
+      "trivy-operator.resource.namespace": "identity"
+    },
+    "name": "replicaset-keycloak-6b8f9c7d5-keycloak",
+    "namespace": "identity",
+    "ownerReferences": [
+      {
+        "apiVersion": "apps/v1",
+        "blockOwnerDeletion": false,
+        "controller": true,
+        "kind": "ReplicaSet",
+        "name": "keycloak-6b8f9c7d5",
+        "uid": "00000000-0000-4000-8000-00000000a002"
+      }
+    ],
+    "resourceVersion": "123456",
+    "uid": "00000000-0000-4000-8000-00000000a001",
+    "selfLink": "/apis/aquasecurity.github.io/v1alpha1/namespaces/identity/vulnerabilityreports/replicaset-keycloak-6b8f9c7d5-keycloak"
+  },
+  "report": {
+    "artifact": {
+      "digest": "sha256:9a535ae7a4286e5e0f2aa4cbf1a8abdab2cffdef8281506bf3cf9573a661739a",
+      "repository": "example/keycloak",
+      "tag": "26.8.2"
+    },
+    "os": {
+      "family": "redhat",
+      "name": "9.9"
+    },
+    "registry": {
+      "server": "123456789012.dkr.ecr.us-east-1.amazonaws.com"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.69.3"
+    },
+    "summary": {
+      "criticalCount": 1,
+      "highCount": 5,
+      "lowCount": 0,
+      "mediumCount": 0,
+      "noneCount": 0,
+      "unknownCount": 0
+    },
+    "updateTimestamp": "2026-11-28T21:37:50Z",
+    "vulnerabilities": [
+      {
+        "fixedVersion": "1:21.0.13.1.2-1.2.el9",
+        "installedVersion": "1:21.0.13.0.9-1.2.el9",
+        "lastModifiedDate": "2026-11-24T18:23:19Z",
+        "links": [],
+        "packagePURL": "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?arch=x86_64&distro=redhat-9.9&epoch=1",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-114938",
+        "publishedDate": "2026-11-17T22:18:23Z",
+        "resource": "java-21-openjdk-headless",
+        "score": 9.8,
+        "severity": "CRITICAL",
+        "target": "",
+        "title": "OpenJDK: OpenJDK: remote code execution via memory corruption on x86-64 systems with AVX-512 VBMI",
+        "vulnerabilityID": "CVE-2026-114938"
+      },
+      {
+        "fixedVersion": "1:21.0.13.1.2-1.2.el9",
+        "installedVersion": "1:21.0.13.0.9-1.2.el9",
+        "lastModifiedDate": "2026-11-19T18:18:00Z",
+        "links": [],
+        "packagePURL": "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?arch=x86_64&distro=redhat-9.9&epoch=1",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-114939",
+        "publishedDate": "2026-11-17T22:18:23Z",
+        "resource": "java-21-openjdk-headless",
+        "score": 7.4,
+        "severity": "HIGH",
+        "target": "",
+        "title": "OpenJDK: OpenJDK: The acceptor does not properly implement RFC 4120 requirements for handling cross-realm tickets.",
+        "vulnerabilityID": "CVE-2026-114939"
+      },
+      {
+        "fixedVersion": "1:21.0.13.1.2-1.2.el9",
+        "installedVersion": "1:21.0.13.0.9-1.2.el9",
+        "lastModifiedDate": "2026-11-19T21:17:42Z",
+        "links": [],
+        "packagePURL": "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?arch=x86_64&distro=redhat-9.9&epoch=1",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-114940",
+        "publishedDate": "2026-11-17T22:18:24Z",
+        "resource": "java-21-openjdk-headless",
+        "score": 7.4,
+        "severity": "HIGH",
+        "target": "",
+        "title": "OpenJDK: OpenJDK: Improve TLS client connections",
+        "vulnerabilityID": "CVE-2026-114940"
+      },
+      {
+        "fixedVersion": "1:21.0.13.1.2-1.2.el9",
+        "installedVersion": "1:21.0.13.0.9-1.2.el9",
+        "lastModifiedDate": "2026-11-19T18:18:00Z",
+        "links": [],
+        "packagePURL": "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?arch=x86_64&distro=redhat-9.9&epoch=1",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-114941",
+        "publishedDate": "2026-11-17T22:18:24Z",
+        "resource": "java-21-openjdk-headless",
+        "score": 7,
+        "severity": "HIGH",
+        "target": "",
+        "title": "OpenJDK: OpenJDK: Improve integer compression",
+        "vulnerabilityID": "CVE-2026-114941"
+      },
+      {
+        "fixedVersion": "1:21.0.13.1.2-1.2.el9",
+        "installedVersion": "1:21.0.13.0.9-1.2.el9",
+        "lastModifiedDate": "2026-11-19T18:18:01Z",
+        "links": [],
+        "packagePURL": "pkg:rpm/redhat/java-21-openjdk-headless@21.0.13.0.9-1.2.el9?arch=x86_64&distro=redhat-9.9&epoch=1",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-114942",
+        "publishedDate": "2026-11-17T22:18:24Z",
+        "resource": "java-21-openjdk-headless",
+        "score": 7,
+        "severity": "HIGH",
+        "target": "",
+        "title": "OpenJDK: OpenJDK: Enhance vector masks",
+        "vulnerabilityID": "CVE-2026-114942"
+      },
+      {
+        "fixedVersion": "33.7.2",
+        "installedVersion": "33.6.0-jre",
+        "lastModifiedDate": "2026-10-09T18:17:01Z",
+        "links": [],
+        "packagePURL": "pkg:maven/com.google.guava/guava@33.6.0-jre",
+        "primaryLink": "https://avd.aquasec.com/nvd/cve-2026-102554",
+        "publishedDate": "2026-10-09T16:17:20Z",
+        "resource": "com.google.guava:guava",
+        "score": 7.5,
+        "severity": "HIGH",
+        "target": "",
+        "title": "com.google.guava/guava: Google Guava: Denial of Service via unthrottled memory allocation during deserialization",
+        "vulnerabilityID": "CVE-2026-102554"
+      }
+    ]
+  }
+}

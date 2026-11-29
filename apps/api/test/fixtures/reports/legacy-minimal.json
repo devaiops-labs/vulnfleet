@@ -1,0 +1,58 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "name": "replicaset-legacy-5b4c3d2a1-app",
+    "uid": "00000000-0000-4000-8000-522266344275",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "legacy-5b4c3d2a1",
+      "trivy-operator.container.name": "app",
+      "trivy-operator.resource.namespace": "legacy"
+    },
+    "namespace": "legacy"
+  },
+  "report": {
+    "artifact": {
+      "repository": "acme/legacy",
+      "tag": "0.9",
+      "digest": "sha256:abababababababababababababababababababababababababababababababab"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 1,
+      "highCount": 1,
+      "mediumCount": 0,
+      "lowCount": 0,
+      "unknownCount": 0,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": [
+      {
+        "vulnerabilityID": "CVE-2099-0007",
+        "resource": "oldlib",
+        "installedVersion": "0.1",
+        "severity": "HIGH",
+        "primaryLink": "javascript:alert(1)",
+        "title": "<script>alert(1)</script>"
+      },
+      {
+        "vulnerabilityID": "CVE-2099-0008",
+        "resource": "oldlib2",
+        "installedVersion": "0.2",
+        "severity": "CRITICAL",
+        "fixedVersion": null,
+        "score": null
+      }
+    ],
+    "unknownFutureField": {
+      "nested": true
+    }
+  }
+}

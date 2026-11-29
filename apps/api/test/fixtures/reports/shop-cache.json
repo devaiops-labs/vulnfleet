@@ -1,0 +1,45 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "name": "statefulset-cache-redis",
+    "uid": "00000000-0000-4000-8000-822117171854",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "StatefulSet",
+      "trivy-operator.resource.name": "cache",
+      "trivy-operator.container.name": "redis",
+      "trivy-operator.resource.namespace": "shop"
+    },
+    "namespace": "shop"
+  },
+  "report": {
+    "artifact": {
+      "repository": "library/redis",
+      "tag": "7.4.0",
+      "digest": "sha256:abababababababababababababababababababababababababababababababab"
+    },
+    "registry": {
+      "server": "index.docker.io"
+    },
+    "os": {
+      "family": "debian",
+      "name": "12.9"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 0,
+      "highCount": 0,
+      "mediumCount": 0,
+      "lowCount": 0,
+      "unknownCount": 0,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": []
+  }
+}

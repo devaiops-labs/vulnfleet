@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!.env.example
+apps/api/src/generated
+playwright-report
+test-results
+.git
+docs
+deploy/helm
+deploy/cluster-rbac
+e2e
+**/*.md
+!README.md

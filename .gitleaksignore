@@ -1,0 +1,2 @@
+# Test-only TLS key for the fake Kubernetes API (localhost). Not a secret: see apps/api/test/fixtures/tls/README.md.
+apps/api/test/fixtures/tls/server.key:private-key:1

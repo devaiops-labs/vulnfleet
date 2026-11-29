@@ -1,0 +1,59 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ClusterVulnerabilityReport",
+  "metadata": {
+    "name": "node-kube-proxy",
+    "uid": "00000000-0000-4000-8000-901254094934",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "Node",
+      "trivy-operator.resource.name": "kind-control-plane",
+      "trivy-operator.container.name": "kube-proxy"
+    }
+  },
+  "report": {
+    "artifact": {
+      "repository": "kube-proxy",
+      "tag": "v1.37.0",
+      "digest": "sha256:abababababababababababababababababababababababababababababababab"
+    },
+    "registry": {
+      "server": "registry.k8s.io"
+    },
+    "os": {
+      "family": "debian",
+      "name": "12.9"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 0,
+      "highCount": 1,
+      "mediumCount": 0,
+      "lowCount": 0,
+      "unknownCount": 0,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": [
+      {
+        "vulnerabilityID": "CVE-2099-0006",
+        "resource": "k8s.io/kubernetes",
+        "installedVersion": "v1.37.0",
+        "fixedVersion": "v1.37.1",
+        "severity": "HIGH",
+        "title": "Synthetic issue in k8s.io/kubernetes",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0006",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "lang-pkgs",
+        "links": [],
+        "score": 8.1
+      }
+    ]
+  }
+}

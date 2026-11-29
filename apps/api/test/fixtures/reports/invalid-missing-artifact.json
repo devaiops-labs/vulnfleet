@@ -1,0 +1,40 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "name": "replicaset-broken-1a2b3c4d5-app",
+    "uid": "00000000-0000-4000-8000-134943022482",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "broken-1a2b3c4d5",
+      "trivy-operator.container.name": "app",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "os": {
+      "family": "debian",
+      "name": "12.9"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 0,
+      "highCount": 0,
+      "mediumCount": 0,
+      "lowCount": 0,
+      "unknownCount": 0,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": []
+  }
+}

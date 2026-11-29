@@ -1,0 +1,42 @@
+{{- range $name := list "api" "web" }}
+{{- $values := index $.Values $name }}
+{{- $component := dict "root" $ "component" $name }}
+{{- if and $values.podDisruptionBudget.enabled (or (gt (int $values.replicas) 1) (and (eq $name "api") $.Values.api.autoscaling.enabled)) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "vulnfleet.component" $component }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+spec:
+  minAvailable: {{ $values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "vulnfleet.selectorLabels" $component | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- if .Values.api.autoscaling.enabled }}
+{{- $component := dict "root" $ "component" "api" }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "vulnfleet.component" $component }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "vulnfleet.component" $component }}
+  minReplicas: {{ .Values.api.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.api.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.api.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

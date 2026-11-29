@@ -1,0 +1,86 @@
+# syntax=docker/dockerfile:1
+# Backend image: runs the HTTP API (default), the collector, or migrations,
+# selected by the command:
+#   api:        node dist/main.js
+#   collector:  node dist/collector.js
+# Migrations use a separate build target (`--target migrate`) because the
+# Prisma CLI is large and is not needed by the api or the collector.
+# Build from the repository root: docker build -f apps/api/Dockerfile .
+
+ARG NODE_IMAGE=node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+ARG PNPM_VERSION=12.23.0
+
+FROM ${NODE_IMAGE} AS base
+ARG PNPM_VERSION
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    CI=true \
+    NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle
+# Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional
+# build secret: --secret id=ca_bundle,src=/path/to/ca.pem (never baked in).
+# Corepack is not bundled with Node 25+: install a pinned pnpm explicitly.
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    npm install --global "pnpm@${PNPM_VERSION}" && npm cache clean --force
+WORKDIR /repo
+
+# Download dependencies using only the lockfile, so this layer is reused
+# until pnpm-lock.yaml changes.
+FROM base AS fetch
+COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm fetch
+
+FROM fetch AS build
+COPY package.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/api/package.json apps/api/
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --prefer-offline --frozen-lockfile --filter "@vulnfleet/api..."
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+RUN pnpm --filter "@vulnfleet/api..." build
+# Production-only node_modules plus the built output.
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm --filter @vulnfleet/api deploy --prod --legacy /out \
+ && cp -R apps/api/dist /out/dist
+# Migration bundle: includes the Prisma CLI (a devDependency).
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm --filter @vulnfleet/api deploy --legacy /migrate
+
+FROM ${NODE_IMAGE} AS runtime-base
+# npm, npx, and yarn are not needed at runtime: removed to shrink the attack surface.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+           /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+ENV NODE_ENV=production
+WORKDIR /app
+LABEL org.opencontainers.image.source="https://github.com/devaiops-labs/vulnfleet" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.vendor="DevAIOps Labs"
+
+# Job image: applies pending migrations and exits.
+FROM runtime-base AS migrate
+LABEL org.opencontainers.image.title="vulnfleet-api-migrate" \
+      org.opencontainers.image.description="Vulnfleet database migrations"
+COPY --from=build --chown=0:0 /migrate ./
+USER 10001:10001
+CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+
+# Default target: api (default command) or collector (node dist/collector.js).
+FROM runtime-base AS runtime
+LABEL org.opencontainers.image.title="vulnfleet-api" \
+      org.opencontainers.image.description="Vulnfleet api and collector"
+COPY --from=build --chown=0:0 /out ./
+USER 10001:10001
+EXPOSE 3000 3001
+# Node runs as PID 1 and handles SIGTERM/SIGINT through NestJS shutdown hooks.
+# It spawns no child processes, so no init process is needed for reaping.
+CMD ["node", "dist/main.js"]

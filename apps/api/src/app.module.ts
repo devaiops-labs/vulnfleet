@@ -1,0 +1,34 @@
+import { Module } from '@nestjs/common';
+import { AccessModule } from './access/access.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { BrandingModule } from './branding/branding.module.js';
+import { ClustersModule } from './clusters/clusters.module.js';
+import { LoggerModule } from './common/logger.module.js';
+import { ConfigModule } from './config/config.module.js';
+import { CryptoModule } from './crypto/crypto.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { GroupsModule } from './groups/groups.module.js';
+import { HealthModule } from './health/health.module.js';
+import { MetricsModule } from './metrics/metrics.module.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+
+/** HTTP API. Domain modules (clusters, reports, auth, ...) are added per phase. */
+@Module({
+  imports: [
+    ConfigModule,
+    LoggerModule,
+    PrismaModule,
+    CryptoModule,
+    AuthModule,
+    AccessModule,
+    AuditModule,
+    HealthModule,
+    MetricsModule.forRoot('api'),
+    ClustersModule,
+    DashboardModule,
+    GroupsModule,
+    BrandingModule,
+  ],
+})
+export class AppModule {}

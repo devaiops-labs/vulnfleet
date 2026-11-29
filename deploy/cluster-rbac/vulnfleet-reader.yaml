@@ -1,0 +1,66 @@
+# Vulnfleet read-only access for one monitored cluster.
+# Grants get/list/watch on the two Trivy Operator report CRDs and nothing else:
+# no Secrets, no Pods, no other resources.
+#
+#   kubectl apply -f vulnfleet-reader.yaml
+#
+# See README.md for token extraction and rotation.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vulnfleet-system
+  labels:
+    app.kubernetes.io/name: vulnfleet-reader
+    app.kubernetes.io/part-of: vulnfleet
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vulnfleet-reader
+  namespace: vulnfleet-system
+  labels:
+    app.kubernetes.io/name: vulnfleet-reader
+    app.kubernetes.io/part-of: vulnfleet
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vulnfleet-reader
+  labels:
+    app.kubernetes.io/name: vulnfleet-reader
+    app.kubernetes.io/part-of: vulnfleet
+rules:
+  - apiGroups: ['aquasecurity.github.io']
+    resources: ['vulnerabilityreports', 'clustervulnerabilityreports']
+    verbs: ['get', 'list', 'watch']
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: vulnfleet-reader
+  labels:
+    app.kubernetes.io/name: vulnfleet-reader
+    app.kubernetes.io/part-of: vulnfleet
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: vulnfleet-reader
+subjects:
+  - kind: ServiceAccount
+    name: vulnfleet-reader
+    namespace: vulnfleet-system
+---
+# Long-lived token for the ServiceAccount. The control plane fills in
+# data.token and data.ca.crt. Delete and re-create this Secret to rotate.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: vulnfleet-reader-token
+  namespace: vulnfleet-system
+  labels:
+    app.kubernetes.io/name: vulnfleet-reader
+    app.kubernetes.io/part-of: vulnfleet
+  annotations:
+    kubernetes.io/service-account.name: vulnfleet-reader
+type: kubernetes.io/service-account-token

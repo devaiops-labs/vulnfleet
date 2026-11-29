@@ -1,0 +1,19 @@
+{{- range $name, $port := dict "web" 8080 "api" 3000 "collector" 3001 }}
+{{- $component := dict "root" $ "component" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "vulnfleet.component" $component }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+spec:
+  type: {{ ternary $.Values.service.type "ClusterIP" (eq $name "web") }}
+  selector:
+    {{- include "vulnfleet.selectorLabels" $component | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ ternary $.Values.service.port $port (eq $name "web") }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

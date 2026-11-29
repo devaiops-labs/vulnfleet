@@ -1,0 +1,59 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+apps/api/src/generated/
+
+# Environment and secrets: only .env.example is committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!apps/api/test/fixtures/tls/*.key
+*.p12
+*.pfx
+*.kubeconfig
+kubeconfig*
+cluster.json
+login.json
+cookies.txt
+
+# Test and tool output
+playwright-report/
+test-results/
+blob-report/
+apps/api/test/load/results/
+*.log
+*.tgz
+*.md5
+
+# Helm packaging
+deploy/helm/**/charts/*.tgz
+
+# Editors and OS files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local notes, backups, and development hand-off files (never published)
+CLAUDE.md.*
+fase-*.md
+fase*/
+plano-*.md
+*-entrega.md
+/screenshots/
+/branding*/
+/*.png
+docs/security/phase-5-report.md
+*.bak
+*.orig
+*.new
+CLAUDE.local.md
+.claude/settings.local.json

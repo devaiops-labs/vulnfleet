@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+        **Do not report security vulnerabilities here**: see [SECURITY.md](https://github.com/devaiops-labs/vulnfleet/blob/main/SECURITY.md).
+        Remove tokens, cluster URLs, account ids, and other private data from logs and screenshots.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Register a cluster with ...
+        2. Open Findings and filter by ...
+        3. See error ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Vulnfleet version or commit
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Helm chart
+        - Docker Compose
+        - Local development (pnpm dev)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Kubernetes distribution and version, Trivy Operator version, PostgreSQL version, browser, identity provider.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Logs of the api, collector, or web container. They are rendered as code.
+      render: shell

@@ -1,0 +1,325 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { BRAND } from '@vulnfleet/shared';
+import { ALPHA, emptyTrend, filterOptionsBody, mockApi, overviewBody, readyBody } from './mock-api';
+import { renderRoute } from './render';
+
+const baseRoutes = {
+  '/health/ready': readyBody('up'),
+  '/api/v1/overview': overviewBody,
+  '/api/v1/trends': emptyTrend,
+  '/api/v1/filter-options': filterOptionsBody,
+  '/api/v1/images': { items: [], page: 1, pageSize: 5, total: 0 },
+};
+
+describe('application shell', () => {
+  it('shows the product name, tagline, and main navigation', () => {
+    mockApi(baseRoutes);
+    renderRoute('/');
+    expect(screen.getByRole('link', { name: `${BRAND.name} home` })).toBeInTheDocument();
+    expect(screen.getByTestId('tagline')).toHaveTextContent(BRAND.tagline);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    for (const name of ['Overview', 'Findings', 'Vulnerabilities', 'Images']) {
+      expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByText(/not affiliated with Aqua Security/)).toBeInTheDocument();
+  });
+
+  it('shows readiness with text (not color only) and a time zone', async () => {
+    mockApi(baseRoutes);
+    renderRoute('/');
+    expect(await screen.findByTestId('readiness')).toHaveTextContent('Ready');
+    expect(screen.getByText(/Checked at/)).toHaveTextContent(/(UTC|GMT|[A-Z]{2,4}T)/);
+  });
+
+  it('shows "Not ready" when the API answers 503', async () => {
+    mockApi({ ...baseRoutes, '/health/ready': () => ({ status: 503, body: readyBody('down') }) });
+    renderRoute('/');
+    expect(await screen.findByTestId('readiness')).toHaveTextContent('Not ready');
+    expect(screen.getByText('database: down (timeout)')).toBeInTheDocument();
+  });
+
+  it('shows an error state when the API is unreachable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    renderRoute('/');
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+  });
+
+  it('renders a not-found page for unknown routes', async () => {
+    mockApi(baseRoutes);
+    renderRoute('/nowhere');
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
+  });
+});
+
+describe('overview', () => {
+  it('shows totals, the severity breakdown, and clusters with freshness as text', async () => {
+    mockApi(baseRoutes);
+    renderRoute('/');
+    expect(await screen.findByText('Unique vulnerabilities')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: /Critical 3, High 4, Medium 3, Low 1, Unknown 1/ }),
+    ).toBeInTheDocument();
+    const row = screen.getByRole('link', { name: 'Alpha production' }).closest('tr');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByText('Stale')).toBeInTheDocument();
+    expect(
+      within(row as HTMLElement).getByText(/Never synced · last sync failed/),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/No history yet/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /payments · alpha/ })).toHaveAttribute(
+      'href',
+      `/findings?clusterId=${ALPHA}&namespace=payments`,
+    );
+  });
+
+  it('explains an empty scope instead of showing zeros', async () => {
+    mockApi({
+      ...baseRoutes,
+      '/api/v1/overview': { ...overviewBody, clusters: [], reports: 0, images: 0 },
+    });
+    renderRoute('/');
+    expect(await screen.findByText(/No clusters in your scope yet/)).toBeInTheDocument();
+  });
+});
+
+describe('findings', () => {
+  const finding = {
+    id: '1',
+    clusterId: ALPHA,
+    clusterName: 'alpha',
+    namespace: 'payments',
+    resourceKind: 'ReplicaSet',
+    resourceName: 'payments-api-7d9f8b6c5',
+    containerName: 'api',
+    imageId: '00000000-0000-4000-8000-0000000000aa',
+    image: 'registry.example.com/acme/payments-api:1.4.2',
+    vulnerabilityId: 'CVE-2099-0001',
+    title: '<script>alert(1)</script>',
+    severity: 'CRITICAL',
+    score: 9.8,
+    packageName: 'libexample',
+    packageEcosystem: 'deb',
+    packagePurl: 'pkg:deb/debian/libexample@1.0.0',
+    installedVersion: '1.0.0',
+    fixedVersion: '1.0.1',
+    hasFix: true,
+    target: null,
+    primaryLink: null,
+    publishedAt: null,
+    lastModifiedAt: null,
+    os: 'debian 13.2',
+    scannedAt: '2026-11-28T21:37:50.000Z',
+  };
+
+  it('shows the installed version and the fixed version, or that there is no fix', async () => {
+    mockApi({
+      ...baseRoutes,
+      '/api/v1/findings': {
+        items: [
+          finding,
+          {
+            ...finding,
+            id: '2',
+            vulnerabilityId: 'CVE-2099-0002',
+            fixedVersion: null,
+            hasFix: false,
+          },
+        ],
+        page: 1,
+        pageSize: 50,
+        total: 2,
+      },
+    });
+    renderRoute('/findings');
+    const fixed = (await screen.findByText('CVE-2099-0001')).closest('tr');
+    const unfixed = screen.getByText('CVE-2099-0002').closest('tr');
+    if (!fixed || !unfixed) throw new Error('rows not found');
+    expect(within(fixed).getByRole('cell', { name: '1.0.0' })).toBeInTheDocument();
+    expect(fixed).toHaveTextContent('Fixed in 1.0.1');
+    expect(within(fixed).getByText('deb')).toBeInTheDocument();
+    expect(within(unfixed).getByText('No fix yet')).toBeInTheDocument();
+  });
+
+  it('sends URL filters to the API and keeps them in the export link', async () => {
+    const calls = mockApi({
+      ...baseRoutes,
+      '/api/v1/findings': { items: [finding], page: 1, pageSize: 50, total: 1 },
+    });
+    renderRoute(
+      `/findings?clusterId=${ALPHA}&namespace=payments&severity=CRITICAL,HIGH&fixable=true`,
+    );
+    expect(await screen.findByText('CVE-2099-0001')).toBeInTheDocument();
+    // Untrusted text is rendered as text, never as markup.
+    expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument();
+    const request = calls.find((url) => url.pathname === '/api/v1/findings');
+    expect(request?.searchParams.get('severity')).toBe('CRITICAL,HIGH');
+    expect(request?.searchParams.get('namespace')).toBe('payments');
+    const exportLink = screen.getByRole('link', { name: /Export CSV/ });
+    expect(exportLink.getAttribute('href')).toMatch(/^\/api\/v1\/findings\/export\.csv\?/);
+    expect(exportLink.getAttribute('href')).toContain('fixable=true');
+    expect(screen.getByRole('button', { name: /Critical/, pressed: true })).toBeInTheDocument();
+  });
+
+  const IMAGE = '00000000-0000-4000-8000-0000000000bb';
+  const image = {
+    id: IMAGE,
+    reference: '123456789012.dkr.ecr.us-east-1.amazonaws.com/example/keycloak:26.8.2',
+    registry: '123456789012.dkr.ecr.us-east-1.amazonaws.com',
+    repository: 'example/keycloak',
+    tag: '26.8.2',
+    digest: 'sha256:9a535ae7a4286e5e0f2aa4cbf1a8abdab2cffdef8281506bf3cf9573a661739a',
+    os: 'redhat 9.9',
+    osEosl: false,
+    scanner: 'Trivy 0.69.3',
+    scannedAt: '2026-11-28T21:37:50.000Z',
+    workloads: 1,
+    clusters: 1,
+    totals: {
+      occurrences: 6,
+      uniqueVulnerabilities: 6,
+      fixable: 6,
+      bySeverity: { CRITICAL: 1, HIGH: 5, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+    },
+  };
+
+  it('says which image the findings are filtered to, and clears that filter', async () => {
+    const calls = mockApi({
+      ...baseRoutes,
+      '/api/v1/images/': image,
+      '/api/v1/findings': { items: [finding], page: 1, pageSize: 50, total: 1 },
+    });
+    renderRoute(`/findings?imageId=${IMAGE}`);
+    const context = await screen.findByRole('region', { name: 'Image filter' });
+    expect(context).toHaveTextContent('Showing findings for image');
+    expect(context).toHaveTextContent(image.reference);
+    expect(context).toHaveTextContent('sha256:9a535ae7a428…');
+    expect(context).toHaveTextContent('redhat 9.9');
+    expect(within(context).getByRole('img', { name: /Critical 1, High 5/ })).toBeInTheDocument();
+    expect(
+      calls.find((url) => url.pathname === '/api/v1/findings')?.searchParams.get('imageId'),
+    ).toBe(IMAGE);
+
+    await userEvent.click(within(context).getByRole('button', { name: 'Clear image filter' }));
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Image filter' })).not.toBeInTheDocument();
+    });
+    const last = calls.filter((url) => url.pathname === '/api/v1/findings').at(-1);
+    expect(last?.searchParams.has('imageId')).toBe(false);
+  });
+
+  it('explains an image that is missing or out of scope instead of an empty list', async () => {
+    mockApi({
+      ...baseRoutes,
+      '/api/v1/images/': () => ({
+        status: 404,
+        body: { type: 'about:blank', title: 'Not Found', status: 404, detail: 'Image not found' },
+      }),
+      '/api/v1/findings': { items: [], page: 1, pageSize: 50, total: 0 },
+    });
+    renderRoute(`/findings?imageId=${IMAGE}`);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This image does not exist or is not in the clusters and namespaces you can see.',
+    );
+    expect(screen.queryByText('No findings match these filters.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear image filter' })).toBeInTheDocument();
+  });
+
+  it('shows a removable chip for a vulnerability filter from a link', async () => {
+    mockApi({
+      ...baseRoutes,
+      '/api/v1/findings': { items: [finding], page: 1, pageSize: 50, total: 1 },
+    });
+    renderRoute('/findings?vulnerabilityId=CVE-2099-0001&namespace=payments');
+    const chip = await screen.findByRole('group', { name: 'Vulnerability filter' });
+    expect(within(chip).getByRole('link', { name: 'CVE-2099-0001' })).toHaveAttribute(
+      'href',
+      '/vulnerabilities/CVE-2099-0001',
+    );
+    await userEvent.click(
+      within(chip).getByRole('button', { name: 'Clear vulnerability filter CVE-2099-0001' }),
+    );
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('group', { name: 'Vulnerability filter' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('updates the URL and the query when a severity filter is toggled', async () => {
+    const calls = mockApi({
+      ...baseRoutes,
+      '/api/v1/findings': { items: [finding], page: 1, pageSize: 50, total: 1 },
+    });
+    renderRoute('/findings');
+    await screen.findByText('CVE-2099-0001');
+    await userEvent.click(screen.getByRole('button', { name: /High/, pressed: false }));
+    await vi.waitFor(() => {
+      expect(
+        calls.some(
+          (url) =>
+            url.pathname === '/api/v1/findings' && url.searchParams.get('severity') === 'HIGH',
+        ),
+      ).toBe(true);
+    });
+  });
+});
+
+describe('vulnerability detail', () => {
+  it('never renders a non-http link from a report', async () => {
+    mockApi({
+      ...baseRoutes,
+      '/api/v1/vulnerabilities/': {
+        id: 'CVE-2099-0007',
+        title: 'Old library',
+        severity: 'HIGH',
+        score: null,
+        fixable: false,
+        occurrences: 1,
+        clusters: 1,
+        namespaces: 1,
+        images: 1,
+        description: null,
+        primaryLink: 'javascript:alert(1)',
+        publishedAt: null,
+        lastModifiedAt: null,
+        packages: ['oldlib'],
+        packageCount: 1,
+        installedVersions: ['0.9'],
+        fixedVersions: [],
+        affectedPackages: [
+          {
+            packageName: 'oldlib',
+            packageEcosystem: 'npm',
+            installedVersion: '0.9',
+            fixedVersion: null,
+            occurrences: 1,
+            images: 1,
+            clusters: 1,
+          },
+        ],
+        affected: [
+          {
+            clusterId: ALPHA,
+            clusterName: 'alpha',
+            namespace: 'legacy',
+            occurrences: 1,
+            images: 1,
+            fixable: false,
+          },
+        ],
+      },
+    });
+    renderRoute('/vulnerabilities/CVE-2099-0007');
+    expect(await screen.findByText('Old library')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /View CVE details/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'legacy' }).getAttribute('href')).toContain(
+      'vulnerabilityId=CVE-2099-0007',
+    );
+  });
+
+  it('shows the API error for a vulnerability outside the scope', async () => {
+    mockApi(baseRoutes);
+    renderRoute('/vulnerabilities/CVE-1900-0000');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not Found');
+  });
+});

@@ -1,0 +1,186 @@
+# Full local environment: PostgreSQL, Keycloak (development realm),
+# migrations, api, collector, and web.
+#   pnpm setup:env          # once: creates .env with a random TOKEN_ENCRYPTION_KEYS
+#   docker compose up --build
+# Web: http://localhost:8080   Keycloak: http://keycloak.localhost:8180
+# Credentials below are DEVELOPMENT ONLY.
+# Sign-in: local accounts (create the first admin with the CLI, see README) and
+# single sign-on with the development Keycloak (alice is a platform admin, bob is not).
+# Local accounts only: set OIDC_ENABLED=false in .env.
+
+name: vulnfleet
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  APP_VERSION: ${APP_VERSION:-0.0.0-dev}
+  DATABASE_URL: postgresql://vulnfleet:${POSTGRES_PASSWORD:-vulnfleet-dev-only}@postgres:5432/vulnfleet
+  AUTH_MODE: session
+  # Browser-facing origin (web container). Secure cookies work on http://localhost in
+  # Chromium-based browsers and Firefox.
+  PUBLIC_URL: http://localhost:8080
+  OIDC_ENABLED: ${OIDC_ENABLED:-true}
+  # Same URL for the browser and the api container (network alias below), so the
+  # issuer in tokens matches. *.localhost resolves to loopback in browsers.
+  OIDC_ISSUER_URL: http://keycloak.localhost:8180/realms/vulnfleet
+  OIDC_CLIENT_ID: vulnfleet
+  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-vulnfleet-dev-only-client-secret}
+  OIDC_DISPLAY_NAME: Keycloak (development)
+  # alice in deploy/keycloak/realm-vulnfleet.json.
+  BOOTSTRAP_ADMIN_SUBS: ${BOOTSTRAP_ADMIN_SUBS:-a11ce000-0000-4000-8000-000000000001}
+  API_DOCS_ENABLED: 'true'
+  # Required. Run "pnpm setup:env" once (creates .env with a random key), then
+  # "docker compose up". Without it, api and collector exit with a clear message.
+  TOKEN_ENCRYPTION_KEYS: ${TOKEN_ENCRYPTION_KEYS:-}
+  TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION: ${TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION:-v1}
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    environment:
+      POSTGRES_USER: vulnfleet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-vulnfleet-dev-only}
+      POSTGRES_DB: vulnfleet
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vulnfleet -d vulnfleet']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: ['start-dev', '--import-realm', '--health-enabled=true']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-vulnfleet-dev-only}
+      KC_HTTP_PORT: '8180'
+      KC_HOSTNAME: http://keycloak.localhost:8180
+    ports:
+      - '127.0.0.1:8180:8180'
+    networks:
+      default:
+        aliases: [keycloak.localhost]
+    volumes:
+      - ./deploy/keycloak/realm-vulnfleet.json:/opt/keycloak/data/import/realm-vulnfleet.json:ro
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      # The image has no curl: probe the management port with bash's /dev/tcp.
+      test:
+        [
+          'CMD-SHELL',
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  migrate:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrate
+    image: vulnfleet-api-migrate:dev
+    user: '10001:10001'
+    environment:
+      DATABASE_URL: postgresql://vulnfleet:${POSTGRES_PASSWORD:-vulnfleet-dev-only}@postgres:5432/vulnfleet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    image: vulnfleet-api:dev
+    user: '10001:10001'
+    command: ['node', 'dist/main.js']
+    environment:
+      <<: *backend-env
+    ports:
+      - '127.0.0.1:3000:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  collector:
+    <<: *hardening
+    image: vulnfleet-api:dev
+    user: '10001:10001'
+    command: ['node', 'dist/collector.js']
+    environment:
+      <<: *backend-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: vulnfleet-web:dev
+    user: '101:101'
+    environment:
+      VULNFLEET_API_UPSTREAM: api:3000
+      # Per-address sign-in attempts a minute (image default 10). Relaxed here because
+      # local development and the e2e suite sign in many times from one address.
+      VULNFLEET_SIGNIN_RATE_PER_MINUTE: ${VULNFLEET_SIGNIN_RATE_PER_MINUTE:-120}
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/healthz']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

@@ -1,0 +1,62 @@
+{{- $component := dict "root" $ "component" "migrate" }}
+# Applies database migrations before the new pods start, on install and on upgrade.
+# Runs with the namespace's default ServiceAccount (without a token), because hooks run
+# before the chart's own resources exist.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vulnfleet.component" $component }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: '0'
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "vulnfleet.selectorLabels" $component | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "vulnfleet.podSecurityContext" (dict "root" $ "uid" 10001) | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "vulnfleet.image" (dict "root" $ "image" .Values.migrate.image) }}
+          imagePullPolicy: {{ .Values.migrate.image.pullPolicy }}
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vulnfleet.secretName" . }}
+                  key: {{ .Values.secrets.databaseUrlKey }}
+            {{- if .Values.extraCaCertificates.existingConfigMap }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/vulnfleet/ca/{{ .Values.extraCaCertificates.key }}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "vulnfleet.backendVolumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "vulnfleet.backendVolumes" . | nindent 8 }}
+      {{- with .Values.migrate.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.migrate.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

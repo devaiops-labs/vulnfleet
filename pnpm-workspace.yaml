@@ -1,0 +1,19 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Dependencies allowed to run install scripts. Everything else is blocked.
+allowBuilds:
+  '@prisma/engines': true
+  '@swc/core': true
+  prisma: true
+  esbuild: true
+  '@scarf/scarf': false
+  cpu-features: false
+  protobufjs: false
+  ssh2: false
+
+# Security fixes in transitive dependencies (see docs/security/security-and-load-tests.md).
+overrides:
+  # GHSA ReDoS in Schema.TemplateLiteral; pulled in by the Prisma CLI (migrate image).
+  effect@<3.22.1: ^3.22.5

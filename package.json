@@ -1,0 +1,52 @@
+{
+  "name": "vulnfleet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Every Trivy report. One fleet-wide view.",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/devaiops-labs/vulnfleet#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/devaiops-labs/vulnfleet.git"
+  },
+  "bugs": {
+    "url": "https://github.com/devaiops-labs/vulnfleet/issues"
+  },
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names api,collector,web --prefix-colors blue,magenta,green \"pnpm --filter @vulnfleet/api dev:api\" \"pnpm --filter @vulnfleet/api dev:collector\" \"pnpm --filter @vulnfleet/web dev\"",
+    "setup:env": "node scripts/setup-env.ts",
+    "build": "pnpm --recursive --sort run build",
+    "lint": "pnpm prepare:codegen && eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm prepare:codegen && tsc -p tsconfig.json && pnpm --recursive run typecheck",
+    "test": "pnpm prepare:codegen && vitest run",
+    "test:e2e": "playwright test",
+    "db:migrate": "pnpm --filter @vulnfleet/api db:migrate",
+    "prepare:codegen": "pnpm --filter @vulnfleet/shared build && pnpm --filter @vulnfleet/api db:generate",
+    "test:kind": "pnpm prepare:codegen && node scripts/kind-e2e.ts",
+    "test:helm": "node scripts/helm-test.ts",
+    "test:load": "pnpm prepare:codegen && vitest run --config apps/api/vitest.load.config.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vulnfleet/shared": "workspace:*",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2",
+    "yaml": "2.9.1"
+  }
+}

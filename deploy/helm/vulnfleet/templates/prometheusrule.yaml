@@ -1,0 +1,40 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "vulnfleet.fullname" . }}
+  labels:
+    {{- include "vulnfleet.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: vulnfleet
+      rules:
+        - alert: VulnfleetClusterSyncFailing
+          expr: vulnfleet_cluster_up{namespace="{{ .Release.Namespace }}"} == 0 and on(cluster) vulnfleet_cluster_enabled == 1
+          for: 30m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Vulnfleet cannot sync cluster {{ "{{" }} $labels.cluster {{ "}}" }}'
+            description: 'The last sync failed. The Clusters page shows the sanitized error.'
+        - alert: VulnfleetClusterStale
+          expr: (time() - vulnfleet_cluster_last_success_timestamp_seconds{namespace="{{ .Release.Namespace }}"}) > {{ .Values.prometheusRule.staleSyncSeconds }} and on(cluster) vulnfleet_cluster_enabled == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: 'Vulnfleet data of cluster {{ "{{" }} $labels.cluster {{ "}}" }} is stale'
+        - alert: VulnfleetApiErrors
+          expr: sum(rate(vulnfleet_http_requests_total{namespace="{{ .Release.Namespace }}",status=~"5.."}[5m])) / sum(rate(vulnfleet_http_requests_total{namespace="{{ .Release.Namespace }}"}[5m])) > 0.05
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 'More than 5% of Vulnfleet API requests fail'
+        - alert: VulnfleetCollectorDown
+          expr: absent(up{namespace="{{ .Release.Namespace }}",service="{{ include "vulnfleet.component" (dict "root" $ "component" "collector") }}"} == 1)
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: 'No Vulnfleet collector is being scraped'
+{{- end }}

@@ -1,0 +1,56 @@
+# Security and load test report
+
+Date: 2026-11-29. Environment: one 4 vCPU / 16 GB machine running PostgreSQL 18, the api,
+and the test tools together (pessimistic: production runs the database separately).
+
+## Security tests
+
+| Test                                                                                                                                                                                                                                                                                                                                                           | How to run                                          | Result                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Route inventory: every registered route needs a session (401) unless listed as public; every `/api/v1/admin` route answers 403 to non-admins and reaches no handler; no other route needs the admin role; every state-changing route refuses a missing CSRF header, a foreign `Origin`, and `Sec-Fetch-Site: cross-site`; no error exposes stack traces or SQL | `pnpm test` (`route-inventory.integration.test.ts`) | Pass. A new unprotected route fails the test.                                                                                                                                                                                                                         |
+| Metrics never carry ids, query strings, tokens, or cluster URLs in labels                                                                                                                                                                                                                                                                                      | `pnpm test` (`metrics.integration.test.ts`)         | Pass                                                                                                                                                                                                                                                                  |
+| `/metrics` is never served through the web origin; security headers and strict CSP on the app; sign-in rate limit answers 429                                                                                                                                                                                                                                  | `pnpm test:e2e` (`security.spec.ts`)                | Pass                                                                                                                                                                                                                                                                  |
+| Helm chart: hardened pods, no Secret created, production-only configuration, deny-by-default network policies, the api never reaches a cluster, unsafe values refused                                                                                                                                                                                          | `pnpm test:helm`                                    | 29 checks pass, kubeconform 38/38 valid                                                                                                                                                                                                                               |
+| Dependencies                                                                                                                                                                                                                                                                                                                                                   | `pnpm audit --prod`                                 | No known vulnerabilities                                                                                                                                                                                                                                              |
+| Dependencies, dev included                                                                                                                                                                                                                                                                                                                                     | `pnpm audit`                                        | 2 moderate (glob, minimatch) in Testcontainers' archiver, test only. `effect` (high, ReDoS, pulled in by the Prisma CLI in the migrate image) fixed with a pnpm override.                                                                                             |
+| Images                                                                                                                                                                                                                                                                                                                                                         | `trivy image --severity HIGH,CRITICAL`              | api and migrate: 0. web: 20 fixable (musl, zlib, libxml2, ...) in the nginx base image, which lags Alpine; the web Dockerfile now runs `apk upgrade` at build time (see below).                                                                                       |
+| Chart and Dockerfiles                                                                                                                                                                                                                                                                                                                                          | `trivy config`                                      | Dockerfiles: 0. Chart: KSV-0125 (images from an untrusted registry: depends on your registry, accepted) and KSV-0109/01010 (ConfigMap "secrets": false positives, the flagged keys are `TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION`, a version label, and numeric settings). |
+
+The web image's `apk upgrade` could not be run in the validation sandbox (no access to the
+Alpine mirrors there); it was validated with `ALPINE_UPGRADE=false`. Build it normally on a
+machine with internet access and re-run `trivy image vulnfleet-web:dev`.
+
+## Load test
+
+`pnpm test:load` seeds a synthetic fleet through the real collector (fake Kubernetes API),
+then runs k6 (official image, through Docker) against the real api: half the virtual users
+are platform admins, half see two whole clusters and one namespace in three others; each
+opens a page (its API calls in parallel), reads for 1 to 3 seconds, and moves on; one more
+user exports CSV. The default is a short smoke run; larger fleets are environment variables.
+
+### Smoke (default): 2 clusters, 100,000 occurrences, 10 users, 20 s
+
+All endpoints under the 500 ms p95 budget, 0 errors. Highest p95: findings search 423 ms,
+cluster page 386 ms, vulnerabilities filtered 309 ms, overview 297 ms.
+
+### One-off run: 20 clusters, 1 million occurrences, 30 days of history, 30 users
+
+Found and fixed:
+
+- **Bug:** the collector's snapshot transaction exceeded Prisma's 5 s timeout on large
+  clusters and the sync failed. Sync transactions now allow 5 minutes.
+- Unique-CVE counts: 7 s per overview (per-cluster counts) and up to 27 s at p95 for the
+  trend. Now stored at sync time or counted with hashing (ADR 0013): trend p95 48 ms.
+- Finding filters joined a million rows to three tables; now they run on findings alone.
+- Throughput went from 7 to 18 requests a second.
+
+Still above the 500 ms p95 budget at that size on this shared 4 vCPU machine: findings list
+(1.6 s), findings search (1.9 s), vulnerabilities list (1.1 s), overview (0.8 s). Alone, one
+request at a time, they take 60 to 400 ms; under load the CPU is saturated by k6, the api,
+and PostgreSQL together. Options if a real fleet gets there: a dedicated database with more
+cores, a trigram index for package search (`pg_trgm`, measured 2x faster), and summary tables
+for the vulnerabilities list. The load test stays in the repository to measure them.
+
+Reproduce: `LOAD_CLUSTERS=20 LOAD_VUS=30 LOAD_DURATION=60s pnpm test:load`.
+`LOAD_DATABASE_URL` reuses a seeded database between runs. Results go to
+`apps/api/test/load/results/` (not committed).

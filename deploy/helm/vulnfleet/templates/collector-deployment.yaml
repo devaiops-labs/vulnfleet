@@ -1,0 +1,88 @@
+{{- $component := dict "root" $ "component" "collector" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vulnfleet.component" $component }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+spec:
+  # More replicas are safe (one advisory lock per cluster) but rarely needed.
+  replicas: {{ .Values.collector.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "vulnfleet.selectorLabels" $component | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vulnfleet.selectorLabels" $component | nindent 8 }}
+        {{- with .Values.collector.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.collector.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "vulnfleet.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- include "vulnfleet.podSecurityContext" (dict "root" $ "uid" 10001) | nindent 8 }}
+      # A running sync stops at the next page on SIGTERM; nothing is deleted.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: collector
+          image: {{ include "vulnfleet.image" (dict "root" $ "image" .Values.api.image) }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          command: ['node', 'dist/collector.js']
+          ports:
+            - name: http
+              containerPort: 3001
+              protocol: TCP
+          envFrom:
+            {{- include "vulnfleet.backendEnvFrom" . | nindent 12 }}
+          env:
+            {{- include "vulnfleet.backendEnv" . | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.collector.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "vulnfleet.backendVolumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "vulnfleet.backendVolumes" . | nindent 8 }}
+      {{- with .Values.collector.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.collector.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,89 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "name": "replicaset-frontend-6c8d7f9b4-nginx",
+    "uid": "00000000-0000-4000-8000-869591151594",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "frontend-6c8d7f9b4",
+      "trivy-operator.container.name": "nginx",
+      "trivy-operator.resource.namespace": "shop"
+    },
+    "namespace": "shop"
+  },
+  "report": {
+    "artifact": {
+      "repository": "library/nginx",
+      "tag": "1.27.0",
+      "digest": "sha256:abababababababababababababababababababababababababababababababab"
+    },
+    "registry": {
+      "server": "index.docker.io"
+    },
+    "os": {
+      "family": "debian",
+      "name": "12.9"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 0,
+      "highCount": 1,
+      "mediumCount": 1,
+      "lowCount": 0,
+      "unknownCount": 1,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": [
+      {
+        "vulnerabilityID": "CVE-2099-0002",
+        "resource": "libsample",
+        "installedVersion": "2.3.0",
+        "fixedVersion": "2.3.1",
+        "severity": "HIGH",
+        "title": "Synthetic issue in libsample",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0002",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": [],
+        "score": 7.5
+      },
+      {
+        "vulnerabilityID": "GHSA-xxxx-yyyy-zzzz",
+        "resource": "left-pad-synthetic",
+        "installedVersion": "0.0.1",
+        "fixedVersion": "0.0.2",
+        "severity": "MEDIUM",
+        "title": "Synthetic issue in left-pad-synthetic",
+        "primaryLink": "https://example.com/advisories/GHSA-xxxx-yyyy-zzzz",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app/package-lock.json",
+        "class": "lang-pkgs",
+        "links": []
+      },
+      {
+        "vulnerabilityID": "CVE-2099-0005",
+        "resource": "tzdata-synthetic",
+        "installedVersion": "2024a",
+        "fixedVersion": "",
+        "severity": "negligible",
+        "title": "Synthetic issue in tzdata-synthetic",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0005",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": []
+      }
+    ]
+  }
+}

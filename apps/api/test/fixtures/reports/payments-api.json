@@ -1,0 +1,107 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "VulnerabilityReport",
+  "metadata": {
+    "name": "replicaset-payments-api-7d9f8b6c5-api",
+    "uid": "00000000-0000-4000-8000-270967925633",
+    "resourceVersion": "1001",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "payments-api-7d9f8b6c5",
+      "trivy-operator.container.name": "api",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "artifact": {
+      "repository": "acme/payments-api",
+      "tag": "1.4.2",
+      "digest": "sha256:abababababababababababababababababababababababababababababababab"
+    },
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "os": {
+      "family": "debian",
+      "name": "12.9"
+    },
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.60.0"
+    },
+    "summary": {
+      "criticalCount": 1,
+      "highCount": 1,
+      "mediumCount": 1,
+      "lowCount": 1,
+      "unknownCount": 0,
+      "noneCount": 0
+    },
+    "updateTimestamp": "2026-11-20T10:00:00Z",
+    "vulnerabilities": [
+      {
+        "vulnerabilityID": "CVE-2099-0001",
+        "resource": "libexample",
+        "installedVersion": "1.0.0",
+        "fixedVersion": "1.0.1",
+        "severity": "CRITICAL",
+        "title": "Synthetic remote code execution",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0001",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": [],
+        "score": 9.8,
+        "description": "Synthetic description for tests."
+      },
+      {
+        "vulnerabilityID": "CVE-2099-0002",
+        "resource": "libsample",
+        "installedVersion": "2.3.0",
+        "fixedVersion": "",
+        "severity": "HIGH",
+        "title": "Synthetic issue in libsample",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0002",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": [],
+        "score": 7.5
+      },
+      {
+        "vulnerabilityID": "CVE-2099-0003",
+        "resource": "openssl-synthetic",
+        "installedVersion": "3.0.1",
+        "fixedVersion": "3.0.2",
+        "severity": "MEDIUM",
+        "title": "Synthetic issue in openssl-synthetic",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0003",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": [],
+        "score": 5.3
+      },
+      {
+        "vulnerabilityID": "CVE-2099-0004",
+        "resource": "zlib-synthetic",
+        "installedVersion": "1.2.11",
+        "fixedVersion": "",
+        "severity": "LOW",
+        "title": "Synthetic issue in zlib-synthetic",
+        "primaryLink": "https://example.com/advisories/CVE-2099-0004",
+        "publishedDate": "2025-03-01T00:00:00Z",
+        "lastModifiedDate": "2025-04-01T00:00:00Z",
+        "target": "app",
+        "class": "os-pkgs",
+        "links": [],
+        "score": 2.1
+      }
+    ]
+  }
+}

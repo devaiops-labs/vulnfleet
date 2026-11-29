@@ -1,0 +1,559 @@
+<p align="center">
+  <img src="docs/images/banner.svg" alt="Vulnfleet: Every Trivy report. One fleet-wide view." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/devaiops-labs/vulnfleet/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/devaiops-labs/vulnfleet/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+  <img alt="Node.js 26" src="https://img.shields.io/badge/node-26-339933?logo=node.js&logoColor=white">
+  <img alt="Kubernetes 1.29+" src="https://img.shields.io/badge/kubernetes-1.29%2B-326CE5?logo=kubernetes&logoColor=white">
+  <img alt="Helm chart" src="https://img.shields.io/badge/helm-chart-0F1689?logo=helm&logoColor=white">
+  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#installing-on-kubernetes-with-helm">Helm</a> ·
+  <a href="#registering-a-cluster">Register a cluster</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#faq">FAQ</a>
+</p>
+
+**Vulnfleet** is a self-hosted vulnerability portal for Kubernetes fleets. It reads the
+`VulnerabilityReport` and `ClusterVulnerabilityReport` resources that the
+[Trivy Operator](https://github.com/aquasecurity/trivy-operator) already produces in each of
+your clusters, consolidates them in PostgreSQL, and gives your teams one place to see
+vulnerabilities by cluster, namespace, workload, image, and CVE, with history, filters, and
+CSV export.
+
+It is **read-only towards your clusters**: a ServiceAccount that can only `get`, `list`, and
+`watch` the two report types. Vulnfleet never triggers scans and never changes anything in a
+cluster. Users sign in with a local account or with single sign-on (OpenID Connect, for
+example Keycloak), and each user only sees the clusters and namespaces granted to their groups.
+
+> [!NOTE]
+> Vulnfleet is an independent project. It is not affiliated with, endorsed by, or sponsored
+> by Aqua Security. "Trivy" is a trademark of its owner.
+
+<p align="center">
+  <img src="docs/images/screenshots/overview-light.png" alt="Fleet overview: totals, occurrences by severity, 30-day trends, most affected namespaces and images, and the freshness of every cluster" width="100%">
+</p>
+
+## Contents
+
+- [Why Vulnfleet](#why-vulnfleet)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Architecture](#architecture)
+- [Quick start](#quick-start)
+- [Installing on Kubernetes with Helm](#installing-on-kubernetes-with-helm)
+- [Registering a cluster](#registering-a-cluster)
+- [Users, groups, and permissions](#users-groups-and-permissions)
+- [Configuration](#configuration)
+- [Metrics and health checks](#metrics-and-health-checks)
+- [Security](#security)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [FAQ](#faq)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Why Vulnfleet
+
+The Trivy Operator scans every workload in a cluster and stores the results as Kubernetes
+resources. That works well for one cluster, but with many clusters there is no single place
+to answer simple questions: _Which clusters run an image with this CVE? Which team has the
+most critical findings? Are we getting better or worse?_ Giving every team `kubectl` access
+to every cluster to find out is not an option either.
+
+Vulnfleet collects those reports centrally with minimal, read-only permissions, keeps a daily
+history, and shows each team only what belongs to them.
+
+## Features
+
+- **Fleet overview**: totals, occurrences by severity, unique vulnerabilities, fixable
+  findings, 7/30/90-day trends, most affected namespaces and images, and the freshness of
+  every cluster (stale when the last successful sync is older than three intervals).
+- **Drill-down** by cluster and namespace, including cluster-scoped reports (nodes, control plane).
+- **Findings**: every vulnerability occurrence with its package and ecosystem (from the
+  package URL), installed and fixed versions, workload, image, and OS. Filter by cluster,
+  namespace, severity, fix availability, or free text, and export to CSV.
+- **Vulnerabilities**: each CVE once, with where it occurs and every affected package version.
+- **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
+- **Shareable views**: filters live in the URL.
+- **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional OpenID
+  Connect single sign-on with back-channel logout.
+- **Access control**: groups with grants on whole clusters or single namespaces. Totals,
+  trends, and exports are always limited to the caller's scope.
+- **Audit log** of every sign-in, change, and export.
+- **Branding**: product name, tagline, sign-in message, accent color, logos, and favicon,
+  changed from the UI.
+- **Operations**: Prometheus metrics, health probes, a hardened Helm chart with deny-by-default
+  NetworkPolicies, non-root containers with read-only root filesystems.
+
+## Screenshots
+
+All screenshots show fictional demo data.
+
+| Findings                                                                                              | Vulnerability detail                                                                                            |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)             | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png) |
+| **Images**                                                                                            | **Cluster**                                                                                                     |
+| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                   | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                          |
+| **Group grants and members**                                                                          | **Audit log**                                                                                                   |
+| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)          | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                    |
+| **Dark theme**                                                                                        | **Sign-in**                                                                                                     |
+| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png) | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                              |
+
+More in [`docs/images/screenshots`](docs/images/screenshots).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user([Browser]) -->|HTTPS| web
+
+    subgraph central["Central cluster (Helm chart)"]
+        web["web<br/>nginx + React SPA"] -->|/api, /health| api["api<br/>NestJS"]
+        collector["collector<br/>same image as api"]
+        migrate["migrate<br/>Job, pre-install/upgrade"]
+    end
+
+    api --> db[(PostgreSQL 15+)]
+    collector --> db
+    migrate --> db
+    api -. optional OIDC .-> idp["Identity provider<br/>(e.g. Keycloak)"]
+
+    subgraph fleet["Monitored clusters"]
+        k1["Cluster A<br/>Trivy Operator CRDs"]
+        k2["Cluster B<br/>Trivy Operator CRDs"]
+        k3["Cluster N ..."]
+    end
+
+    collector -->|"HTTPS, read-only<br/>ServiceAccount token"| k1
+    collector --> k2
+    collector --> k3
+```
+
+| Component     | Role                                                                                                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **web**       | React single-page app served by unprivileged nginx. Proxies `/api` and `/health` to the api, so the browser talks to one origin.                                             |
+| **api**       | NestJS HTTP API. Reads only from PostgreSQL and **never calls a cluster**.                                                                                                   |
+| **collector** | Same image as the api, different entrypoint. The only component that talks to the clusters: lists the report CRDs page by page and writes a consistent snapshot per cluster. |
+| **migrate**   | One-shot job that applies database migrations.                                                                                                                               |
+
+Cluster tokens are encrypted at rest with AES-256-GCM (key rotation supported) and are never
+returned by the API. The design decisions are recorded in [`docs/adr`](docs/adr).
+
+**Stack:** TypeScript, Node.js 26, NestJS, Prisma 7, PostgreSQL, React, Vite, TanStack
+Query and Table, Tailwind, shadcn/ui, Recharts, Vitest, Testcontainers, Playwright.
+
+## Quick start
+
+Try Vulnfleet locally with Docker Compose (PostgreSQL, Keycloak, api, collector, and web).
+
+**Requirements:** Docker with Compose v2 and Node.js 26 (only to generate the local `.env`).
+
+```bash
+git clone https://github.com/devaiops-labs/vulnfleet.git
+cd vulnfleet
+node scripts/setup-env.ts      # creates .env with a random TOKEN_ENCRYPTION_KEYS
+docker compose up --build
+```
+
+| URL                                | What                                    |
+| ---------------------------------- | --------------------------------------- |
+| http://localhost:8080              | Vulnfleet                               |
+| http://localhost:8080/api/docs     | OpenAPI UI                              |
+| http://localhost:8080/health/ready | Readiness                               |
+| http://keycloak.localhost:8180     | Keycloak (admin / `vulnfleet-dev-only`) |
+
+Then create the first platform admin. The password is read from a hidden prompt (or from
+standard input when piped), never from the command line:
+
+```bash
+docker compose exec api node dist/cli.js users create --username admin --admin
+```
+
+Sign in at http://localhost:8080 with that account, or with the Keycloak test users `alice`
+(platform admin) and `bob`, both with the password `vulnfleet-dev-only`.
+
+> [!WARNING]
+> Every credential in `docker-compose.yml`, `.env.example`, and `deploy/keycloak` is for local
+> development only. Ports are bound to `127.0.0.1`.
+
+Without Keycloak, set `OIDC_ENABLED=false` in `.env` before `docker compose up`; local accounts
+keep working. To see data, [register a cluster](#registering-a-cluster) that runs the Trivy
+Operator.
+
+## Installing on Kubernetes with Helm
+
+The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api, collector,
+the migration Job, and NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is
+external, and the chart never creates a Secret.
+
+1. Build and push the images to your registry (prebuilt images are on the
+   [roadmap](#roadmap)):
+
+   ```bash
+   REGISTRY=registry.example.com/platform
+   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.1.0 .
+   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.1.0 .
+   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.1.0 .
+   for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
+     docker push $REGISTRY/$image:0.1.0      # note each digest for the values file
+   done
+   ```
+
+2. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
+   be decrypted without it.
+
+   ```bash
+   kubectl create namespace vulnfleet
+   kubectl -n vulnfleet create secret generic vulnfleet \
+     --from-literal=DATABASE_URL='postgresql://vulnfleet:<password>@db.example.com:5432/vulnfleet?sslmode=verify-full' \
+     --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)"
+   # with single sign-on, also: --from-literal=OIDC_CLIENT_SECRET='<secret>'
+   ```
+
+3. Write a values file (the smallest one that works):
+
+   ```yaml
+   imageRegistry: registry.example.com/platform
+   api:
+     image: { tag: 0.1.0, digest: sha256:... }
+   web:
+     image: { tag: 0.1.0, digest: sha256:... }
+     trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
+   migrate:
+     image: { tag: 0.1.0, digest: sha256:... }
+   secrets:
+     existingSecret: vulnfleet
+   config:
+     publicUrl: https://vulnfleet.example.com
+   ingress:
+     enabled: true
+     className: nginx
+     host: vulnfleet.example.com
+     tls: { secretName: vulnfleet-tls }
+   networkPolicy:
+     database:
+       to: [{ ipBlock: { cidr: 10.20.0.5/32 } }] # your PostgreSQL
+     clusterApis:
+       to: [{ ipBlock: { cidr: 10.30.0.0/16 } }] # API servers of the monitored clusters
+   ```
+
+4. Install. The install notes print the command that creates the first admin:
+
+   ```bash
+   helm upgrade --install vulnfleet deploy/helm/vulnfleet -n vulnfleet -f my-values.yaml
+   ```
+
+Every value, single sign-on, ServiceMonitor, PrometheusRule, HPA, and PDB are documented in
+[`deploy/helm/README.md`](deploy/helm/README.md).
+
+## Registering a cluster
+
+Each monitored cluster needs the [Trivy Operator](https://aquasecurity.github.io/trivy-operator/)
+and a read-only ServiceAccount for Vulnfleet. The collector must reach the cluster's API
+server over HTTPS.
+
+### 1. Apply the read-only RBAC
+
+[`deploy/cluster-rbac/vulnfleet-reader.yaml`](deploy/cluster-rbac/vulnfleet-reader.yaml)
+creates a namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
+`vulnerabilityreports` and `clustervulnerabilityreports` only (no Secrets, no Pods), its
+binding, and a long-lived token.
+
+```bash
+kubectl config current-context        # make sure this is the cluster you are onboarding
+kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
+
+SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
+kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA   # yes
+kubectl auth can-i list secrets -A --as=$SA                                      # no
+```
+
+### 2. Collect the API URL, CA certificate, and token
+
+<details open>
+<summary><strong>Any Kubernetes cluster</strong></summary>
+
+```bash
+kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo   # API URL
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.ca\.crt}' | base64 -d > cluster-ca.pem                     # CA (PEM)
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt                    # token
+```
+
+</details>
+
+<details>
+<summary><strong>Amazon EKS</strong></summary>
+
+The ServiceAccount token works on EKS as on any cluster: Vulnfleet needs no IAM credentials
+and no `aws-auth` or access entry. Take the endpoint and CA from EKS:
+
+```bash
+CLUSTER=my-cluster
+aws eks describe-cluster --name $CLUSTER --query 'cluster.endpoint' --output text          # API URL
+aws eks describe-cluster --name $CLUSTER \
+  --query 'cluster.certificateAuthority.data' --output text | base64 -d > cluster-ca.pem  # CA (PEM)
+kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+  -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt                             # token
+```
+
+If the endpoint is private, the collector must run in a network that can reach it (same VPC,
+VPC peering, or Transit Gateway), and the cluster security group must allow HTTPS from the
+collector. Add the endpoint's CIDR to `networkPolicy.clusterApis.to`.
+
+</details>
+
+### 3. Register it in Vulnfleet
+
+As a platform admin, open **Clusters**, register the cluster with the URL, the CA certificate,
+and the token, then click **Test connection**. Or use the API (every state-changing request
+needs the header `X-Vulnfleet-CSRF: 1`):
+
+```bash
+curl -sS -c cookies.txt -X POST https://vulnfleet.example.com/api/v1/auth/login \
+  -H 'Content-Type: application/json' -H 'X-Vulnfleet-CSRF: 1' --data @login.json
+curl -sS -b cookies.txt -X POST https://vulnfleet.example.com/api/v1/admin/clusters \
+  -H 'Content-Type: application/json' -H 'X-Vulnfleet-CSRF: 1' --data @cluster.json
+```
+
+`cluster.json` holds `name`, `displayName`, `apiUrl`, `caCertPem`, `token`, and optionally
+`syncIntervalSeconds` (default 900) and `enabled`. The token is encrypted at rest and is
+write-only. **Delete the local token and CA files afterwards.** Token rotation and removal are
+described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
+
+## Users, groups, and permissions
+
+| Role                    | Sees                         | Can do                                                                   |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------------ |
+| **Platform admin**      | Every cluster and namespace  | Manage clusters, users, groups, grants, and branding; read the audit log |
+| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV     |
+| **User without groups** | Nothing                      | Sign in                                                                  |
+
+1. **Users**: admins create local users with a temporary password that must be changed at
+   first sign-in. Single sign-on users appear at their first sign-in.
+2. **Groups**: create a group and add **grants** (a whole cluster, including nodes and the
+   control plane, or one namespace) and **members**.
+3. **Users > Access** shows a user's groups and their effective scope.
+
+Access is the union of all of a user's groups and applies from the next request.
+
+**The first admin** comes from the CLI (`node dist/cli.js users create --username admin --admin`
+in the api container) or, with single sign-on, from `BOOTSTRAP_ADMIN_SUBS` (OIDC `sub` values
+that become platform admins at every sign-in).
+
+### Single sign-on (OpenID Connect)
+
+Set `OIDC_ENABLED=true`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and
+`PUBLIC_URL`, then register in your identity provider:
+
+| Setting                            | Value                                           |
+| ---------------------------------- | ----------------------------------------------- |
+| Redirect URI                       | `<PUBLIC_URL>/api/v1/auth/oidc/callback`        |
+| Post-logout redirect URI           | `<PUBLIC_URL>/login`                            |
+| Back-channel logout URL (optional) | `<api URL>/api/v1/auth/oidc/backchannel-logout` |
+
+Any OpenID Connect provider works (Keycloak, Microsoft Entra ID, Okta, Authentik, and others).
+A private CA goes in `NODE_EXTRA_CA_CERTS`. The development realm in
+[`deploy/keycloak`](deploy/keycloak/realm-vulnfleet.json) is a working example.
+
+## Configuration
+
+Everything is configured with environment variables, validated at startup: the process
+refuses to start on an invalid value and never prints secrets. The full list with defaults
+and comments is in [`.env.example`](.env.example); the Helm chart maps them to values.
+
+| Variable                                          | Default                     | Description                                                                                 |
+| ------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                    |                             | PostgreSQL 15+ connection string. **Required.**                                             |
+| `TOKEN_ENCRYPTION_KEYS`                           |                             | `version:base64key` pairs (32 random bytes each) that encrypt cluster tokens. **Required.** |
+| `TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION`             | `v1`                        | Key used for new tokens; keep old keys listed while rotating.                               |
+| `PUBLIC_URL`                                      |                             | Browser-facing origin. Required in production and with OIDC.                                |
+| `AUTH_MODE`                                       | `session`                   | `session` for real sign-in. `dev` (every request is an admin) is refused in production.     |
+| `LOCAL_LOGIN_ENABLED`                             | `true`                      | Username and password sign-in.                                                              |
+| `OIDC_ENABLED`                                    | `false`                     | Single sign-on; see the `OIDC_*` variables and `BOOTSTRAP_ADMIN_SUBS`.                      |
+| `SESSION_IDLE_MINUTES` / `SESSION_ABSOLUTE_HOURS` | `30` / `12`                 | Session lifetime.                                                                           |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES`       | `5` / `15`                  | Local account lockout.                                                                      |
+| `SYNC_CONCURRENCY`                                | `4`                         | Clusters synced in parallel by one collector.                                               |
+| `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                          |
+| `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                   |
+| `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                         |
+| `RETENTION_*_DAYS`                                | `400` / `90` / `30` / `365` | Retention of daily stats, daily CVE sets, sync runs, and audit events.                      |
+| `METRICS_ENABLED`                                 | `true`                      | Prometheus metrics on the api and collector ports.                                          |
+| `API_DOCS_ENABLED`                                | `true`                      | OpenAPI UI at `/api/docs`.                                                                  |
+| `LOG_LEVEL`                                       | `info`                      | `fatal`, `error`, `warn`, `info`, `debug`, or `trace`.                                      |
+
+The web container reads `VULNFLEET_API_UPSTREAM` (api `host:port`),
+`VULNFLEET_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is trusted), and
+`VULNFLEET_SIGNIN_RATE_PER_MINUTE` (sign-in rate limit per client, default 10).
+
+## Metrics and health checks
+
+The api (port 3000) and the collector (port 3001) serve Prometheus metrics at `/metrics`. The
+web never proxies `/metrics`. Labels never carry ids, tokens, or URLs.
+
+| Metric                                                                          | Description                                 |
+| ------------------------------------------------------------------------------- | ------------------------------------------- |
+| `vulnfleet_http_requests_total`, `vulnfleet_http_request_duration_seconds`      | HTTP requests by route template and status  |
+| `vulnfleet_sync_runs_total`, `vulnfleet_sync_duration_seconds`                  | Sync runs by outcome, and their duration    |
+| `vulnfleet_sync_invalid_reports_total`                                          | Reports skipped because they were malformed |
+| `vulnfleet_cluster_up`, `vulnfleet_cluster_last_success_timestamp_seconds`      | Per-cluster health and freshness            |
+| `vulnfleet_cluster_reports`, `vulnfleet_cluster_findings`, `vulnfleet_clusters` | Per-cluster and fleet size                  |
+
+The chart can create a ServiceMonitor and alert rules.
+
+| Endpoint            | Meaning                                                       |
+| ------------------- | ------------------------------------------------------------- |
+| `GET /health/live`  | The process is running (never depends on the database).       |
+| `GET /health/ready` | The database answers within `HEALTH_DB_TIMEOUT_MS`, else 503. |
+| `GET /healthz`      | web container only: nginx is serving.                         |
+
+## Security
+
+- **Read-only, least privilege** in the monitored clusters. Only the collector reaches them,
+  enforced by NetworkPolicies. Cluster URLs on link-local and cloud metadata addresses are refused.
+- **Secrets**: cluster tokens are encrypted with AES-256-GCM and never returned; the chart
+  takes an existing Secret; logs redact credentials.
+- **Web**: server-side sessions in `__Host-` cookies, a CSRF header plus `Origin` checks, a
+  strict Content Security Policy and security headers, and sign-in rate limiting.
+- **Authorization**: deny by default. A route inventory test fails the build when a new
+  route lacks authentication, admin checks, or CSRF protection.
+- **Containers**: numeric non-root users, read-only root filesystem, no capabilities, and base
+  images pinned by digest.
+
+Test results: [`docs/security/security-and-load-tests.md`](docs/security/security-and-load-tests.md).
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a public issue.
+
+## Development
+
+Requirements: Node.js 26 (`.nvmrc`), pnpm 12 (`npm install --global pnpm@12.23.0`), and Docker.
+
+```bash
+pnpm install
+pnpm setup:env                       # .env with a random development key
+docker compose up -d postgres keycloak
+pnpm db:migrate
+pnpm dev                             # api :3000, collector :3001, web :5173
+```
+
+| Command             | Description                                                |
+| ------------------- | ---------------------------------------------------------- |
+| `pnpm lint`         | ESLint (type-aware), zero warnings                         |
+| `pnpm format:check` | Prettier                                                   |
+| `pnpm typecheck`    | TypeScript in every package                                |
+| `pnpm test`         | Unit and integration tests (Testcontainers, needs Docker)  |
+| `pnpm build`        | Build shared, api, and web                                 |
+| `pnpm test:e2e`     | Playwright against a running `docker compose up`           |
+| `pnpm test:helm`    | Helm lint, rendering, and security invariants (no cluster) |
+| `pnpm test:kind`    | Collector against a disposable kind cluster                |
+| `pnpm test:load`    | Load smoke test with a synthetic fleet and k6              |
+
+On Windows, work inside WSL 2 (for example `~/src/vulnfleet`, not under `/mnt/c`). Repository
+layout, conventions, and the definition of done are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Roadmap
+
+Done in 0.1.0 ([changelog](CHANGELOG.md)): collection, dashboards, sign-in, groups and
+grants, audit, branding, Helm chart, metrics, and security and load tests.
+
+Planned or under consideration (contributions welcome):
+
+- Prebuilt multi-arch images on GHCR and a published Helm chart repository
+- Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
+- Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings
+- Group sync from OIDC claims
+- Exceptions and risk acceptance with expiry
+- Read-only API tokens for automation
+- Faster search on very large fleets (`pg_trgm` index, summary tables)
+
+Have an idea? Open a [feature request](https://github.com/devaiops-labs/vulnfleet/issues/new/choose).
+
+## FAQ
+
+<details>
+<summary><strong>Does Vulnfleet scan images?</strong></summary>
+
+No. It reads the reports the Trivy Operator already produces in each cluster. Install and
+configure the Trivy Operator as usual; Vulnfleet shows its results.
+
+</details>
+
+<details>
+<summary><strong>Does Vulnfleet change anything in my clusters?</strong></summary>
+
+No. Its ServiceAccount can only `get`, `list`, and `watch` the two report types. It cannot
+read Secrets or Pods and cannot create, update, or delete anything.
+
+</details>
+
+<details>
+<summary><strong>Do I need an agent in each cluster?</strong></summary>
+
+No, only the RBAC manifest. The collector pulls the reports through the Kubernetes API, so
+the API server must be reachable from where Vulnfleet runs.
+
+</details>
+
+<details>
+<summary><strong>How fresh is the data?</strong></summary>
+
+Each cluster is synced on its own interval (15 minutes by default, from 1 minute to 24 hours),
+and admins can request a sync at any time. A cluster is shown as stale when its last
+successful sync is older than three intervals.
+
+</details>
+
+<details>
+<summary><strong>Which Trivy Operator versions are supported?</strong></summary>
+
+Reports of the `aquasecurity.github.io/v1alpha1` API. Malformed reports are skipped, counted
+in `vulnfleet_sync_invalid_reports_total`, and never break a sync.
+
+</details>
+
+<details>
+<summary><strong>How big a fleet can it handle?</strong></summary>
+
+The load test seeds 20 clusters with about one million vulnerability occurrences, and syncs
+run page by page with bounded memory. See the
+[load test report](docs/security/security-and-load-tests.md) for the numbers and tuning options.
+
+</details>
+
+<details>
+<summary><strong>What happens if I lose <code>TOKEN_ENCRYPTION_KEYS</code>?</strong></summary>
+
+The stored cluster tokens can no longer be decrypted, so syncs fail until you set a new token
+for each cluster. Back up the key together with your database backups.
+
+</details>
+
+<details>
+<summary><strong>Can I use it without Keycloak?</strong></summary>
+
+Yes. Local accounts work on their own, and any OpenID Connect provider can replace Keycloak.
+
+</details>
+
+## Contributing
+
+Contributions are welcome: bug reports, documentation, and code. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first. For
+questions, use [GitHub Discussions](https://github.com/devaiops-labs/vulnfleet/discussions).
+
+## License
+
+Vulnfleet is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+
+---
+
+<p align="center">
+  <a href="https://github.com/devaiops-labs"><img src="docs/images/devaiops-labs-logo-dark.svg" alt="DevAIOps Labs" width="48"></a><br>
+  Maintained by <a href="https://github.com/devaiops-labs">DevAIOps Labs</a>: Cloud Architecture, DevOps, and AI Engineering.
+</p>

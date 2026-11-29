@@ -1,0 +1,243 @@
+# Vulnfleet Helm chart. Every value is documented in deploy/helm/README.md.
+# The chart never creates a Secret: create them first (see the README) and reference them.
+
+nameOverride: ''
+fullnameOverride: ''
+
+# Default registry for the three images, e.g. ghcr.io/acme. Empty: no registry prefix.
+imageRegistry: ''
+imagePullSecrets: []
+
+# --- Secrets (required) ------------------------------------------------------------
+secrets:
+  # Name of an existing Secret in the release namespace.
+  existingSecret: ''
+  # Keys inside that Secret.
+  databaseUrlKey: DATABASE_URL
+  tokenEncryptionKeysKey: TOKEN_ENCRYPTION_KEYS
+  # Only read when oidc.enabled=true.
+  oidcClientSecretKey: OIDC_CLIENT_SECRET
+
+# Version (from TOKEN_ENCRYPTION_KEYS) used to encrypt new cluster tokens.
+tokenEncryptionActiveKeyVersion: v1
+
+# Optional ConfigMap with extra CA certificates (PEM), for example for a private
+# OIDC issuer. Mounted read-only and passed as NODE_EXTRA_CA_CERTS.
+extraCaCertificates:
+  existingConfigMap: ''
+  key: ca.crt
+
+# --- Application configuration (non-secret) ---------------------------------------
+config:
+  # Browser-facing origin, e.g. https://vulnfleet.example.com. Required.
+  publicUrl: ''
+  logLevel: info
+  apiDocsEnabled: false
+  localLoginEnabled: true
+  sessionIdleMinutes: 30
+  sessionAbsoluteHours: 12
+  loginMaxFailures: 5
+  loginLockMinutes: 15
+  databasePoolMax: 10
+  metricsEnabled: true
+  exportMaxRows: 200000
+  sync:
+    concurrency: 4
+    pageSize: 100
+    requestTimeoutMs: 30000
+    maxRetries: 3
+    retryBaseDelayMs: 1000
+    maxResponseBytes: 67108864
+    tickSeconds: 15
+  retention:
+    dailyStatsDays: 400
+    dailyCvesDays: 90
+    syncRunsDays: 30
+    auditDays: 365
+  # Extra environment variables for api and collector (name/value pairs). Never put
+  # secrets here: use extraEnvFrom with an existing Secret instead.
+  extraEnv: []
+  extraEnvFrom: []
+
+oidc:
+  enabled: false
+  # https issuer URL, e.g. https://keycloak.example.com/realms/vulnfleet
+  issuerUrl: ''
+  clientId: vulnfleet
+  displayName: Single sign-on
+  scopes: openid profile email
+  # OIDC "sub" values made platform admins at every sign-in.
+  bootstrapAdminSubs: []
+
+# --- Workloads ------------------------------------------------------------------------
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  privileged: false
+  capabilities:
+    drop: [ALL]
+
+api:
+  image:
+    repository: vulnfleet-api
+    # Defaults to the chart appVersion.
+    tag: ''
+    # sha256:... Recommended: pins the exact image.
+    digest: ''
+    pullPolicy: IfNotPresent
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: '1', memory: 512Mi }
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ''
+
+collector:
+  # Uses the api image with another command.
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: '1', memory: 1Gi }
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ''
+
+web:
+  image:
+    repository: vulnfleet-web
+    tag: ''
+    digest: ''
+    pullPolicy: IfNotPresent
+  replicas: 2
+  # CIDRs of the reverse proxies in front of the web pods (the Ingress controller's pod
+  # network), comma-separated. Their X-Forwarded-For is trusted for the per-address
+  # sign-in rate limit. Empty: the connecting address is used.
+  trustedProxies: ''
+  # Sign-in and password-change attempts per client address a minute (burst of 10).
+  signinRatePerMinute: 10
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ''
+
+migrate:
+  image:
+    repository: vulnfleet-api-migrate
+    tag: ''
+    digest: ''
+    pullPolicy: IfNotPresent
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  nodeSelector: {}
+  tolerations: []
+
+serviceAccount:
+  create: true
+  name: ''
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ''
+  annotations: {}
+  # e.g. vulnfleet.example.com
+  host: ''
+  tls:
+    enabled: true
+    # Secret with the certificate (for example created by cert-manager).
+    secretName: ''
+
+# --- Network policies (deny by default) --------------------------------------------
+networkPolicy:
+  enabled: true
+  # Where the Ingress controller runs; allowed to reach the web pods on 8080.
+  ingressController:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ingress-nginx
+    podSelector: {}
+  # Where Prometheus runs; allowed to scrape api and collector metrics.
+  prometheus:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    podSelector: {}
+  # DNS for every pod.
+  dns:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+    ports:
+      - { port: 53, protocol: UDP }
+      - { port: 53, protocol: TCP }
+  # PostgreSQL (api, collector, migrate). Peers in NetworkPolicy format, e.g.
+  #   - ipBlock: { cidr: 10.20.0.5/32 }
+  database:
+    to: []
+    ports:
+      - { port: 5432, protocol: TCP }
+  # OIDC issuer (api only), when oidc.enabled.
+  oidc:
+    to: []
+    ports:
+      - { port: 443, protocol: TCP }
+  # API servers of the monitored clusters (collector only).
+  clusterApis:
+    to: []
+    ports:
+      - { port: 443, protocol: TCP }
+      - { port: 6443, protocol: TCP }
+
+# --- Monitoring (Prometheus Operator) ----------------------------------------------
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+prometheusRule:
+  enabled: false
+  labels: {}
+  # A cluster is stale when it has not synced for this long.
+  staleSyncSeconds: 3600

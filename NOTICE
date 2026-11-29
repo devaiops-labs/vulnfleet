@@ -1,0 +1,11 @@
+Vulnfleet
+Copyright 2026 DevAIOps Labs and the Vulnfleet contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Vulnfleet is an independent project. It is not affiliated with, endorsed by, or
+sponsored by Aqua Security. "Trivy" is a trademark of its owner.
+
+The test fixtures in apps/api/test/fixtures/crds contain CustomResourceDefinitions
+from the Trivy Operator project (https://github.com/aquasecurity/trivy-operator),
+licensed under the Apache License, Version 2.0.

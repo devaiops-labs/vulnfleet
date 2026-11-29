@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vulnfleet.fullname" . }}
+  labels:
+    {{- include "vulnfleet.labels" . | nindent 4 }}
+data:
+  NODE_ENV: production
+  # Session sign-in only: the development mode is refused in production.
+  AUTH_MODE: session
+  SESSION_COOKIE_SECURE: 'true'
+  APP_VERSION: {{ .Chart.AppVersion | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  HOST: 0.0.0.0
+  API_PORT: '3000'
+  COLLECTOR_HEALTH_PORT: '3001'
+  # One proxy (the web pod's nginx) in front of the api.
+  TRUST_PROXY_HOPS: '1'
+  PUBLIC_URL: {{ include "vulnfleet.publicUrl" . | quote }}
+  API_DOCS_ENABLED: {{ .Values.config.apiDocsEnabled | quote }}
+  METRICS_ENABLED: {{ .Values.config.metricsEnabled | quote }}
+  LOCAL_LOGIN_ENABLED: {{ .Values.config.localLoginEnabled | quote }}
+  SESSION_IDLE_MINUTES: {{ .Values.config.sessionIdleMinutes | quote }}
+  SESSION_ABSOLUTE_HOURS: {{ .Values.config.sessionAbsoluteHours | quote }}
+  LOGIN_MAX_FAILURES: {{ .Values.config.loginMaxFailures | quote }}
+  LOGIN_LOCK_MINUTES: {{ .Values.config.loginLockMinutes | quote }}
+  DATABASE_POOL_MAX: {{ .Values.config.databasePoolMax | quote }}
+  EXPORT_MAX_ROWS: {{ .Values.config.exportMaxRows | int64 | quote }}
+  TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION: {{ .Values.tokenEncryptionActiveKeyVersion | quote }}
+  CLUSTER_URL_ALLOW_LOOPBACK: 'false'
+  SYNC_CONCURRENCY: {{ .Values.config.sync.concurrency | quote }}
+  SYNC_PAGE_SIZE: {{ .Values.config.sync.pageSize | quote }}
+  SYNC_REQUEST_TIMEOUT_MS: {{ .Values.config.sync.requestTimeoutMs | int64 | quote }}
+  SYNC_MAX_RETRIES: {{ .Values.config.sync.maxRetries | quote }}
+  SYNC_RETRY_BASE_DELAY_MS: {{ .Values.config.sync.retryBaseDelayMs | int64 | quote }}
+  SYNC_MAX_RESPONSE_BYTES: {{ .Values.config.sync.maxResponseBytes | int64 | quote }}
+  COLLECTOR_TICK_SECONDS: {{ .Values.config.sync.tickSeconds | quote }}
+  RETENTION_DAILY_STATS_DAYS: {{ .Values.config.retention.dailyStatsDays | quote }}
+  RETENTION_DAILY_CVES_DAYS: {{ .Values.config.retention.dailyCvesDays | quote }}
+  RETENTION_SYNC_RUNS_DAYS: {{ .Values.config.retention.syncRunsDays | quote }}
+  RETENTION_AUDIT_DAYS: {{ .Values.config.retention.auditDays | quote }}
+  OIDC_ENABLED: {{ .Values.oidc.enabled | quote }}
+  {{- if .Values.oidc.enabled }}
+  OIDC_ISSUER_URL: {{ required "oidc.issuerUrl is required when oidc.enabled=true" .Values.oidc.issuerUrl | quote }}
+  OIDC_CLIENT_ID: {{ required "oidc.clientId is required" .Values.oidc.clientId | quote }}
+  OIDC_DISPLAY_NAME: {{ .Values.oidc.displayName | quote }}
+  OIDC_SCOPES: {{ .Values.oidc.scopes | quote }}
+  BOOTSTRAP_ADMIN_SUBS: {{ join "," .Values.oidc.bootstrapAdminSubs | quote }}
+  {{- end }}
