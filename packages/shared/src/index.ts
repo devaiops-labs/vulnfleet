@@ -7,3 +7,4 @@ export * from './schemas/dashboard.js';
 export * from './schemas/auth.js';
 export * from './schemas/groups.js';
 export * from './schemas/branding.js';
+export * from './schemas/settings.js';

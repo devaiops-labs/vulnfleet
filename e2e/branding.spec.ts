@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { logoPng } from './images.js';
+import { openSystem } from './system.js';
 
 /**
  * Branding against the compose environment, as alice (platform admin through Keycloak).
@@ -31,10 +32,7 @@ test.describe('branding', () => {
     page,
   }) => {
     await signInAsAlice(page);
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Branding' })
-      .click();
+    await openSystem(page, 'Branding');
     const form = page.getByRole('form', { name: 'Branding settings' });
     const preview = page.getByTestId('branding-preview');
 
@@ -85,10 +83,7 @@ test.describe('branding', () => {
     expect(logo.headers()['content-security-policy']).toBe("default-src 'none'; sandbox");
 
     // Recorded in the audit log.
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Audit' })
-      .click();
+    await openSystem(page, 'Audit');
     await page.getByLabel('Action').selectOption({ label: 'Branding' });
     await expect(page.getByRole('cell', { name: 'branding.asset_uploaded' }).first()).toBeVisible();
     await expect(page.getByRole('cell', { name: 'branding.updated' }).first()).toBeVisible();
@@ -168,7 +163,7 @@ test.describe('branding', () => {
 
     // App header: the long name is cut with an ellipsis, the menu stays reachable.
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/admin/branding');
+    await page.goto('/system/settings/branding');
     const home = page.getByRole('link', { name: `${longName} home` });
     await expect(home).toHaveAttribute('title', longName);
     await expect(
@@ -184,7 +179,7 @@ test.describe('branding', () => {
 
   test('reset to defaults brings the built-in branding back', async ({ page }) => {
     await signInAsAlice(page);
-    await page.goto('/admin/branding');
+    await page.goto('/system/settings/branding');
     await page.getByRole('button', { name: 'Reset to defaults' }).click();
     await page.getByRole('button', { name: 'Reset branding' }).click();
     await expect(page.getByRole('link', { name: 'Vulnfleet home' })).toBeVisible();

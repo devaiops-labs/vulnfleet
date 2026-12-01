@@ -23,12 +23,12 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
    ```yaml
    imageRegistry: registry.example.com/platform
    api:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
    web:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of the Ingress controller
    migrate:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:

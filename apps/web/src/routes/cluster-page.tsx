@@ -9,11 +9,14 @@ import { useClusterDashboard } from '@/features/dashboard/queries';
 import { SeverityTrend } from '@/features/dashboard/severity-trend';
 import { SyncStatus } from '@/features/dashboard/sync-status';
 import { toQueryString } from '@/lib/api';
+import { useCountedSeverities } from '@/features/settings/queries';
 import { formatNumber, namespaceLabel } from '@/lib/format';
+import { SEVERITY_LABEL } from '@/lib/severity';
 
 export function ClusterPage() {
   const { id = '' } = useParams();
   const query = useClusterDashboard(id);
+  const topSeverity = useCountedSeverities()[0] ?? 'CRITICAL';
   return (
     <QueryState query={query} label="the cluster">
       {({ cluster, namespaces }) => (
@@ -46,7 +49,10 @@ export function ClusterPage() {
               hint={`${formatNumber(cluster.reports)} reports`}
             />
             <StatTile label="Unique vulnerabilities" value={cluster.totals.uniqueVulnerabilities} />
-            <StatTile label="Critical occurrences" value={cluster.totals.bySeverity.CRITICAL} />
+            <StatTile
+              label={`${SEVERITY_LABEL[topSeverity]} occurrences`}
+              value={cluster.totals.bySeverity[topSeverity]}
+            />
             <StatTile label="Fix available" value={cluster.totals.fixable} />
           </div>
           <Card>

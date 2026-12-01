@@ -15,6 +15,8 @@ const ACTIONS = [
   { value: 'cluster.', label: 'Clusters' },
   { value: 'findings.exported', label: 'Exports' },
   { value: 'branding.', label: 'Branding' },
+  { value: 'settings.', label: 'Severity levels' },
+  { value: 'suppression.', label: 'Suppressions' },
 ];
 
 /** Details as "key: value" text. Values are rendered as text, never as HTML. */

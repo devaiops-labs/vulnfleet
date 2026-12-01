@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSeverity, parseTrivyReport, safeLink } from '../../src/sync/trivy-report.js';
+import {
+  normalizeSeverity,
+  parseTrivyReport,
+  safeLink,
+  workloadKeyOf,
+} from '../../src/sync/trivy-report.js';
 import { loadReport } from '../helpers/fixtures.js';
 
 describe('parseTrivyReport', () => {
@@ -158,5 +163,47 @@ describe('helpers', () => {
     expect(safeLink('javascript:alert(1)')).toBeNull();
     expect(safeLink('data:text/html,x')).toBeNull();
     expect(safeLink('/relative')).toBeNull();
+  });
+});
+
+describe('workloadKeyOf', () => {
+  it('drops the pod-template-hash of a ReplicaSet', () => {
+    expect(workloadKeyOf('ReplicaSet', 'payments-api-7d9f8b6c5')).toBe('payments-api');
+    expect(workloadKeyOf('ReplicaSet', 'web-5c6b7d8f9b')).toBe('web');
+  });
+
+  it('keeps names that cannot carry a pod-template-hash', () => {
+    // Vowels, 0, 1, and 3 never appear in a hash.
+    expect(workloadKeyOf('ReplicaSet', 'legacy-5b4c3d2a1')).toBe('legacy-5b4c3d2a1');
+    expect(workloadKeyOf('ReplicaSet', 'api-gateway')).toBe('api-gateway');
+    expect(workloadKeyOf('Deployment', 'payments-api-7d9f8b6c5')).toBe('payments-api-7d9f8b6c5');
+  });
+
+  it('drops the schedule suffix of a CronJob Job', () => {
+    expect(workloadKeyOf('Job', 'nightly-backup-29412000')).toBe('nightly-backup');
+    expect(workloadKeyOf('Job', 'migrate-v2')).toBe('migrate-v2');
+  });
+});
+
+describe('repeated entries', () => {
+  it('count once when an entry is listed twice verbatim', () => {
+    const item = loadReport('payments-api');
+    const report = item.report as { vulnerabilities: unknown[] };
+    report.vulnerabilities = [...report.vulnerabilities, report.vulnerabilities[0]];
+    const parsed = parseTrivyReport(item, 'vulnerabilityreports');
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.report.findings).toHaveLength(4);
+    expect(parsed.report.duplicateFindings).toBe(1);
+    expect(parsed.report.counts.CRITICAL).toBe(1);
+  });
+
+  it('keep the same vulnerability in two locations as two occurrences', () => {
+    const item = loadReport('payments-api');
+    const report = item.report as { vulnerabilities: Record<string, unknown>[] };
+    const first = report.vulnerabilities[0] ?? {};
+    report.vulnerabilities = [...report.vulnerabilities, { ...first, target: 'other-layer' }];
+    const parsed = parseTrivyReport(item, 'vulnerabilityreports');
+    expect(parsed.ok && parsed.report.findings.length).toBe(5);
   });
 });

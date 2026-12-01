@@ -28,7 +28,11 @@ export type AuditAction =
   | 'branding.updated'
   | 'branding.asset_uploaded'
   | 'branding.asset_removed'
-  | 'branding.reset';
+  | 'branding.reset'
+  | 'settings.updated'
+  | 'suppression.created'
+  | 'suppression.updated'
+  | 'suppression.deleted';
 
 /** Keys that must never be written to the audit log, at any depth. */
 const FORBIDDEN_KEYS = /token|secret|password|ciphertext|authorization|cookie/i;

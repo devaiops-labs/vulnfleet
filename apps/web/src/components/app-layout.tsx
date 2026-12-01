@@ -13,14 +13,6 @@ const NAV = [
   { to: '/images', label: 'Images' },
 ] as const;
 
-const ADMIN_NAV = [
-  { to: '/admin/clusters', label: 'Clusters' },
-  { to: '/admin/groups', label: 'Groups' },
-  { to: '/admin/users', label: 'Users' },
-  { to: '/admin/audit', label: 'Audit' },
-  { to: '/admin/branding', label: 'Branding' },
-] as const;
-
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `rounded-md px-2.5 py-1.5 ${isActive ? 'bg-accent font-medium text-foreground shadow-[inset_0_-2px_0_var(--primary)]' : 'text-muted-foreground hover:text-foreground'}`;
 
@@ -55,13 +47,15 @@ export function AppLayout() {
                 {item.label}
               </NavLink>
             ))}
-            {me.data?.isPlatformAdmin && <span aria-hidden className="mx-1 h-4 w-px bg-border" />}
-            {me.data?.isPlatformAdmin &&
-              ADMIN_NAV.map((item) => (
-                <NavLink key={item.to} to={item.to} className={navClass}>
-                  {item.label}
+            {me.data?.isPlatformAdmin && (
+              <>
+                <span aria-hidden className="mx-1 h-4 w-px bg-border" />
+                {/* Clusters, users, groups, audit, and settings: side menu inside. */}
+                <NavLink to="/system" className={navClass}>
+                  System
                 </NavLink>
-              ))}
+              </>
+            )}
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <UserMenu />

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { openSystem } from './system.js';
 
 /**
  * Groups and grants through the admin screens, against the compose environment. Clusters
@@ -57,10 +58,7 @@ test.describe('groups and grants', () => {
     expect(user.status()).toBe(201);
 
     // The clusters screen lists them without ever showing a token.
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Clusters' })
-      .click();
+    await openSystem(page, 'Clusters');
     await expect(page.getByRole('link', { name: granted })).toBeVisible();
     await expect(page.getByText(/e2e-token-/)).toHaveCount(0);
 
@@ -73,10 +71,7 @@ test.describe('groups and grants', () => {
     expect(await top('Sync every (minutes)')).toBe(await top('API server URL'));
     await expect(form.getByText(/Required\. The certificate authority/)).toBeVisible();
 
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Groups' })
-      .click();
+    await openSystem(page, 'Groups');
     await page.getByRole('button', { name: 'New group' }).click();
     const create = page.getByRole('form', { name: 'New group' });
     await create.getByLabel('Name').fill(group);
@@ -99,19 +94,13 @@ test.describe('groups and grants', () => {
     await expect(page.getByRole('button', { name: `Remove ${viewer}` })).toBeVisible();
 
     // The user's effective access, as the Users screen shows it.
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Users' })
-      .click();
+    await openSystem(page, 'Users');
     const row = page.getByRole('row').filter({ hasText: viewer });
     await row.getByRole('button', { name: 'Access' }).click();
     await expect(page.getByLabel(`Access of ${viewer}`)).toContainText(`${granted}/payments`);
 
     // Every change is in the audit log.
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Audit' })
-      .click();
+    await openSystem(page, 'Audit');
     await page.getByLabel('Action').selectOption({ label: 'Grants' });
     await expect(page.getByRole('cell', { name: 'grant.created' }).first()).toBeVisible();
   });

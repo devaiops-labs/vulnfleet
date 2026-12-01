@@ -1,5 +1,5 @@
-import { Plus } from 'lucide-react';
-import { useState, type SyntheticEvent } from 'react';
+import { Plus, SquareTerminal } from 'lucide-react';
+import { useId, useState, type SyntheticEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { DataTable, Pagination, rowClass, Td, Th, theadClass } from '@/components/dashboard/table';
@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FormError, Input } from '@/components/ui/input';
 import { errorMessage } from '@/lib/api';
 import { formatRelative } from '@/lib/format';
+import { ClusterSetupCommands } from '@/features/admin/cluster-setup-commands';
 import { SyncStatusBadge } from '@/features/admin/sync-status-badge';
 import { useAdminClusters, useCreateCluster } from '@/features/admin/queries';
 
@@ -18,6 +19,8 @@ export const textareaClass =
 function RegisterClusterForm() {
   const create = useCreateCluster();
   const navigate = useNavigate();
+  const [showCommands, setShowCommands] = useState(false);
+  const commandsId = useId();
   const [form, setForm] = useState({
     name: '',
     displayName: '',
@@ -44,7 +47,7 @@ function RegisterClusterForm() {
       {
         onSuccess: (cluster) => {
           set({ token: '' });
-          void navigate(`/admin/clusters/${cluster.id}`);
+          void navigate(`/system/clusters/${cluster.id}`);
         },
       },
     );
@@ -52,13 +55,30 @@ function RegisterClusterForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Register a cluster</CardTitle>
-        <CardDescription>
-          Apply deploy/cluster-rbac to the cluster first; it creates the read-only ServiceAccount
-          whose token goes here. The token is encrypted and never shown again.
-        </CardDescription>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="grid gap-1.5">
+            <CardTitle>Register a cluster</CardTitle>
+            <CardDescription>
+              Give Vulnfleet read-only access to the cluster first: the setup commands create the
+              ServiceAccount and print the API server URL, CA certificate and token asked for here.
+              The token is encrypted and never shown again.
+            </CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            aria-expanded={showCommands}
+            aria-controls={commandsId}
+            onClick={() => {
+              setShowCommands((value) => !value);
+            }}
+          >
+            <SquareTerminal aria-hidden />
+            {showCommands ? 'Hide setup commands' : 'Show setup commands'}
+          </Button>
+        </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid min-w-0 gap-4">
+        {showCommands && <ClusterSetupCommands id={commandsId} />}
         <form
           className="grid gap-3 sm:grid-cols-2"
           onSubmit={submit}
@@ -119,7 +139,7 @@ function RegisterClusterForm() {
           <div className="sm:col-span-2">
             <Field
               label="CA certificate (PEM)"
-              hint="Required. The certificate authority that signed the API server certificate, usually the cluster's own CA (the ca.crt of the ServiceAccount token Secret; see deploy/cluster-rbac). Vulnfleet trusts only this CA for the cluster."
+              hint="Required. The certificate authority that signed the API server certificate, usually the cluster's own CA (the ca.crt of the ServiceAccount token Secret, printed by the setup commands). Vulnfleet trusts only this CA for the cluster."
             >
               {(props) => (
                 <textarea
@@ -210,7 +230,7 @@ export function AdminClustersPage() {
                     <tr key={cluster.id} className={rowClass}>
                       <Td>
                         <Link
-                          to={`/admin/clusters/${cluster.id}`}
+                          to={`/system/clusters/${cluster.id}`}
                           className="font-medium underline-offset-4 hover:underline"
                         >
                           {cluster.displayName}

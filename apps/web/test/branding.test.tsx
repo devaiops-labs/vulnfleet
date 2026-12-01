@@ -77,7 +77,7 @@ describe('branding page', () => {
       '/api/v1/branding': DEFAULT_BRANDING,
       '/api/v1/admin/branding': (url: URL) => ({ body: { ...custom, url: url.pathname } }),
     });
-    renderRoute('/admin/branding');
+    renderRoute('/system/settings/branding');
     const form = await screen.findByRole('form', { name: 'Branding settings' });
     const preview = screen.getByTestId('branding-preview');
 

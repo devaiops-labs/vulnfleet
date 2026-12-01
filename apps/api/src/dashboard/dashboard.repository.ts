@@ -166,6 +166,19 @@ const SEVERITY_COLUMN: Record<Severity, Prisma.Sql> = {
   UNKNOWN: Prisma.sql`r."unknownCount"`,
 };
 
+/**
+ * The caller's scope plus what the portal counts (docs/adr/0015, docs/adr/0016): counted
+ * findings only (counted severity, no active suppression, current report), and current
+ * reports only (an older revision of a workload is superseded). Snapshots (d, dv) were
+ * written from counted data. Every query in this file goes through it.
+ */
+export function visible(scope: AccessScope, alias: 'f' | 'r' | 'd' | 'dv'): Prisma.Sql {
+  const t = Prisma.raw(alias);
+  if (alias === 'f') return Prisma.sql`(${scopeCondition(scope, alias)} AND ${t}.counted)`;
+  if (alias === 'r') return Prisma.sql`(${scopeCondition(scope, alias)} AND NOT ${t}.superseded)`;
+  return scopeCondition(scope, alias);
+}
+
 /** ILIKE pattern that matches the text literally anywhere. */
 export function containsPattern(text: string): string {
   return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
@@ -195,7 +208,7 @@ function findingConditions(
   scope: AccessScope,
   filter: DashboardFilter & { vulnerabilityId?: string | undefined; imageId?: string | undefined },
 ): Prisma.Sql {
-  const conditions = [scopeCondition(scope, 'f'), ...locationConditions('f', filter)];
+  const conditions = [visible(scope, 'f'), ...locationConditions('f', filter)];
   if (filter.severity && filter.severity.length > 0) {
     conditions.push(Prisma.sql`f.severity = ANY(${filter.severity}::"Severity"[])`);
   }
@@ -284,7 +297,7 @@ export class DashboardRepository {
       SELECT r."clusterId", COUNT(*)::int AS reports, COUNT(DISTINCT r.namespace)::int AS namespaces,
              ${SEVERITY_SUMS}
       FROM vulnerability_reports r
-      WHERE ${and([scopeCondition(scope, 'r'), ...locationConditions('r', filter)])}
+      WHERE ${and([visible(scope, 'r'), ...locationConditions('r', filter)])}
       GROUP BY r."clusterId"`;
   }
 
@@ -293,7 +306,7 @@ export class DashboardRepository {
       SELECT r.namespace, COUNT(*)::int AS reports, COUNT(DISTINCT r."imageId")::int AS images,
              ${SEVERITY_SUMS}
       FROM vulnerability_reports r
-      WHERE ${scopeCondition(scope, 'r')} AND r."clusterId" = ${clusterId}::uuid
+      WHERE ${visible(scope, 'r')} AND r."clusterId" = ${clusterId}::uuid
       GROUP BY r.namespace
       ORDER BY r.namespace`;
   }
@@ -302,7 +315,7 @@ export class DashboardRepository {
     const [row] = await this.prisma.$queryRaw<{ reports: number; images: number }[]>`
       SELECT COUNT(*)::int AS reports, COUNT(DISTINCT r."imageId")::int AS images
       FROM vulnerability_reports r
-      WHERE ${scopeCondition(scope, 'r')}`;
+      WHERE ${visible(scope, 'r')}`;
     return row ?? { reports: 0, images: 0 };
   }
 
@@ -316,7 +329,7 @@ export class DashboardRepository {
     groupBy: 'none' | 'cluster' | 'namespace',
     filter: Pick<DashboardFilter, 'clusterId' | 'namespace'> = {},
   ): Promise<Map<string, number>> {
-    const where = and([scopeCondition(scope, 'f'), ...locationConditions('f', filter)]);
+    const where = and([visible(scope, 'f'), ...locationConditions('f', filter)]);
     if (groupBy === 'none') {
       // One index probe per catalog entry instead of a scan of every finding.
       const [row] = await this.prisma.$queryRaw<{ count: number }[]>`
@@ -357,7 +370,7 @@ export class DashboardRepository {
     const live = await this.prisma.$queryRaw<{ key: string; count: number }[]>`
       SELECT d.key, COUNT(*)::int AS count
       FROM (SELECT DISTINCT f."clusterId"::text AS key, f."vulnerabilityId" FROM findings f
-            WHERE ${scopeCondition(scope, 'f')} AND NOT (f."clusterId" = ANY(${known}::uuid[]))) d
+            WHERE ${visible(scope, 'f')} AND NOT (f."clusterId" = ANY(${known}::uuid[]))) d
       GROUP BY d.key`;
     for (const row of live) result.set(row.key, row.count);
     return result;
@@ -373,7 +386,7 @@ export class DashboardRepository {
       SELECT r."clusterId", c.name AS "clusterName", r.namespace, ${SEVERITY_SUMS}
       FROM vulnerability_reports r
       JOIN clusters c ON c.id = r."clusterId"
-      WHERE ${scopeCondition(scope, 'r')}
+      WHERE ${visible(scope, 'r')}
       GROUP BY r."clusterId", c.name, r.namespace
       HAVING SUM(r."findingCount") > 0
       ORDER BY ROW(SUM(r."criticalCount"), SUM(r."highCount"), SUM(r."mediumCount"), SUM(r."lowCount")) DESC,
@@ -385,7 +398,7 @@ export class DashboardRepository {
     return this.prisma.$queryRaw<{ clusterId: string; namespace: string }[]>`
       SELECT DISTINCT r."clusterId", r.namespace
       FROM vulnerability_reports r
-      WHERE ${scopeCondition(scope, 'r')}
+      WHERE ${visible(scope, 'r')}
       ORDER BY r."clusterId", r.namespace`;
   }
 
@@ -544,7 +557,7 @@ export class DashboardRepository {
       FROM findings f
       JOIN vulnerability_reports r ON r.id = f."reportId"
       JOIN clusters c ON c.id = f."clusterId"
-      WHERE ${scopeCondition(scope, 'f')} AND f."vulnerabilityId" = ${vulnerabilityId}
+      WHERE ${visible(scope, 'f')} AND f."vulnerabilityId" = ${vulnerabilityId}
       GROUP BY f."clusterId", c.name, f.namespace
       ORDER BY c.name, f.namespace`;
   }
@@ -562,7 +575,7 @@ export class DashboardRepository {
              COUNT(DISTINCT f."clusterId")::int AS clusters
       FROM findings f
       JOIN vulnerability_reports r ON r.id = f."reportId"
-      WHERE ${scopeCondition(scope, 'f')} AND f."vulnerabilityId" = ${vulnerabilityId}
+      WHERE ${visible(scope, 'f')} AND f."vulnerabilityId" = ${vulnerabilityId}
       GROUP BY 1, 2, 3, 4
       ORDER BY f."packageName", f."installedVersion", f."fixedVersion" NULLS LAST
       LIMIT ${limit}`;
@@ -574,7 +587,7 @@ export class DashboardRepository {
     scope: AccessScope,
     query: ImageListQuery & { imageId?: string },
   ): Promise<{ rows: ImageRow[]; total: number }> {
-    const conditions = [scopeCondition(scope, 'r'), ...locationConditions('r', query)];
+    const conditions = [visible(scope, 'r'), ...locationConditions('r', query)];
     if (query.imageId) conditions.push(Prisma.sql`i.id = ${query.imageId}::uuid`);
     if (query.severity && query.severity.length > 0) {
       const any = query.severity.map((severity) => Prisma.sql`${SEVERITY_COLUMN[severity]} > 0`);
@@ -635,7 +648,7 @@ export class DashboardRepository {
       FROM (
         SELECT DISTINCT r."imageId", f."vulnerabilityId"
         FROM findings f JOIN vulnerability_reports r ON r.id = f."reportId"
-        WHERE ${and([scopeCondition(scope, 'f'), ...locationConditions('f', filter)])}
+        WHERE ${and([visible(scope, 'f'), ...locationConditions('f', filter)])}
           AND r."imageId" = ANY(${[...imageIds]}::uuid[])
       ) d
       GROUP BY d."imageId"`;
@@ -643,6 +656,13 @@ export class DashboardRepository {
   }
 
   // ─── Trends ──────────────────────────────────────────────────
+
+  /** Changes when the collector applies new vulnerability settings to any cluster. */
+  async appliedPolicyKey(): Promise<string> {
+    const [row] = await this.prisma.$queryRaw<{ key: string | null }[]>`
+      SELECT string_agg(COALESCE("policyFingerprint", '-'), ',' ORDER BY id) AS key FROM clusters`;
+    return row?.key ?? '';
+  }
 
   trendTotals(scope: AccessScope, query: TrendQuery, from: string): Promise<TrendRow[]> {
     return this.prisma.$queryRaw<TrendRow[]>`
@@ -652,7 +672,7 @@ export class DashboardRepository {
              SUM(d."mediumCount")::int AS medium, SUM(d."lowCount")::int AS low,
              SUM(d."unknownCount")::int AS unknown
       FROM daily_namespace_stats d
-      WHERE ${and([scopeCondition(scope, 'd'), ...locationConditions('d', query)])}
+      WHERE ${and([visible(scope, 'd'), ...locationConditions('d', query)])}
         AND d.date >= ${from}::date
       GROUP BY d.date
       ORDER BY d.date`;
@@ -699,7 +719,7 @@ export class DashboardRepository {
     const rows = await this.prisma.$queryRaw<{ date: string; count: number }[]>`
       SELECT d.date::text AS date, COUNT(*)::int AS count
       FROM (SELECT DISTINCT dv.date, dv."vulnerabilityId" FROM daily_namespace_vulnerabilities dv
-            WHERE ${and([scopeCondition(scope, 'dv'), ...locationConditions('dv', query)])}
+            WHERE ${and([visible(scope, 'dv'), ...locationConditions('dv', query)])}
               AND dv.date >= ${from}::date) d
       GROUP BY d.date`;
     return new Map(rows.map((row) => [row.date, row.count]));

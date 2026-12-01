@@ -12,6 +12,7 @@ import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 
 /** HTTP API. Domain modules (clusters, reports, auth, ...) are added per phase. */
 @Module({
@@ -29,6 +30,7 @@ import { PrismaModule } from './prisma/prisma.module.js';
     DashboardModule,
     GroupsModule,
     BrandingModule,
+    SettingsModule,
   ],
 })
 export class AppModule {}

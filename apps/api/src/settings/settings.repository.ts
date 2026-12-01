@@ -1,0 +1,130 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type { Severity } from '@vulnfleet/shared';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+export class SuppressionExistsError extends Error {
+  constructor() {
+    super('Suppression already exists');
+    this.name = 'SuppressionExistsError';
+  }
+}
+
+export interface SuppressionRecord {
+  id: string;
+  vulnerabilityId: string;
+  expiresAt: Date;
+  description: string | null;
+  createdAt: Date;
+  createdBy: string | null;
+  updatedAt: Date;
+}
+
+const SUPPRESSION_FIELDS = {
+  id: true,
+  vulnerabilityId: true,
+  expiresAt: true,
+  description: true,
+  createdAt: true,
+  createdBy: true,
+  updatedAt: true,
+} as const;
+
+function uniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError
+    ? error.code === 'P2002'
+    : error instanceof Error &&
+        /vulnerability_suppressions_vulnerabilityId_key/.test(error.message);
+}
+
+/** Vulnerability settings and suppressions. */
+@Injectable()
+export class SettingsRepository {
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  findSettings(): Promise<{ severities: Severity[]; updatedAt: Date } | null> {
+    return this.prisma.settings.findUnique({
+      where: { id: 1 },
+      select: { severities: true, updatedAt: true },
+    });
+  }
+
+  updateSeverities(
+    severities: Severity[],
+    userId: string | null,
+  ): Promise<{ severities: Severity[]; updatedAt: Date }> {
+    return this.prisma.settings.upsert({
+      where: { id: 1 },
+      create: { id: 1, severities, updatedById: userId },
+      update: { severities, updatedById: userId },
+      select: { severities: true, updatedAt: true },
+    });
+  }
+
+  countActiveSuppressions(now: Date): Promise<number> {
+    return this.prisma.vulnerabilitySuppression.count({ where: { expiresAt: { gt: now } } });
+  }
+
+  async listSuppressions(filter: {
+    status: 'all' | 'active' | 'expired';
+    q?: string | undefined;
+    now: Date;
+  }): Promise<SuppressionRecord[]> {
+    const where: Prisma.VulnerabilitySuppressionWhereInput = {};
+    if (filter.status === 'active') where.expiresAt = { gt: filter.now };
+    if (filter.status === 'expired') where.expiresAt = { lte: filter.now };
+    if (filter.q) {
+      where.OR = [
+        { vulnerabilityId: { contains: filter.q, mode: 'insensitive' } },
+        { description: { contains: filter.q, mode: 'insensitive' } },
+      ];
+    }
+    return this.prisma.vulnerabilitySuppression.findMany({
+      where,
+      select: SUPPRESSION_FIELDS,
+      orderBy: [{ expiresAt: 'asc' }, { vulnerabilityId: 'asc' }],
+    });
+  }
+
+  findSuppression(id: string): Promise<SuppressionRecord | null> {
+    return this.prisma.vulnerabilitySuppression.findUnique({
+      where: { id },
+      select: SUPPRESSION_FIELDS,
+    });
+  }
+
+  async createSuppression(data: {
+    id: string;
+    vulnerabilityId: string;
+    expiresAt: Date;
+    description: string | null;
+    createdById: string | null;
+    createdBy: string;
+  }): Promise<SuppressionRecord> {
+    try {
+      return await this.prisma.vulnerabilitySuppression.create({
+        data: { ...data, updatedById: data.createdById },
+        select: SUPPRESSION_FIELDS,
+      });
+    } catch (error) {
+      if (uniqueViolation(error)) throw new SuppressionExistsError();
+      throw error;
+    }
+  }
+
+  updateSuppression(
+    id: string,
+    data: { expiresAt?: Date; description?: string | null },
+    userId: string | null,
+  ): Promise<SuppressionRecord> {
+    return this.prisma.vulnerabilitySuppression.update({
+      where: { id },
+      data: { ...data, updatedById: userId },
+      select: SUPPRESSION_FIELDS,
+    });
+  }
+
+  async deleteSuppression(id: string): Promise<void> {
+    await this.prisma.vulnerabilitySuppression.delete({ where: { id } });
+  }
+}

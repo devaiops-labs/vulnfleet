@@ -12,7 +12,7 @@ import {
 } from '@vulnfleet/shared';
 import { createTestCollector, type TestCollector } from '../helpers/collector.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
-import { createTestDatabase } from '../helpers/database.js';
+import { countEverySeverity, createTestDatabase } from '../helpers/database.js';
 import { FakeKubeApi } from '../helpers/fake-kube-api.js';
 import { FAKE_TOKEN, loadReport, NAMESPACED_FIXTURES } from '../helpers/fixtures.js';
 
@@ -37,6 +37,7 @@ describe('dashboard API and AccessScope', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
+    await countEverySeverity(database.url);
     await kube.start();
     collector = await createTestCollector(database.url);
     alpha = await collector.addCluster({ name: 'alpha', apiUrl: kube.url, token: FAKE_TOKEN });
@@ -74,6 +75,25 @@ describe('dashboard API and AccessScope', () => {
       expect(
         overview.topNamespaces.map((n) => `${n.clusterName}/${n.namespace}`).slice(0, 3),
       ).toEqual(['alpha/payments', 'bravo/payments', 'alpha/legacy']);
+    });
+
+    it('narrows the overview to one cluster with clusterId', async () => {
+      const one = overviewSchema.parse(
+        (await get(`/api/v1/overview?clusterId=${bravo}`).expect(200)).body,
+      );
+      expect(one.clusters.map((c) => c.name)).toEqual(['bravo']);
+      expect(one.totals).toMatchObject({ occurrences: 5, uniqueVulnerabilities: 5 });
+      expect(one.reports).toBe(one.clusters[0]?.reports);
+      expect(one.reports).toBeLessThan(8);
+      expect(one.topNamespaces.length).toBeGreaterThan(0);
+      expect(one.topNamespaces.every((n) => n.clusterName === 'bravo')).toBe(true);
+      const alphaOnly = overviewSchema.parse(
+        (await get(`/api/v1/overview?clusterId=${alpha}`).expect(200)).body,
+      );
+      expect(alphaOnly.totals.occurrences).toBe(12);
+      expect(alphaOnly.clusters[0]?.totals).toEqual(alphaOnly.totals);
+      await get('/api/v1/overview?clusterId=00000000-0000-4000-8000-000000000000').expect(404);
+      await get('/api/v1/overview?clusterId=alpha').expect(400);
     });
 
     it('lists namespaces of a cluster, with cluster-scoped reports under ""', async () => {
@@ -220,6 +240,17 @@ describe('dashboard API and AccessScope', () => {
       expect(overview.images).toBe(1);
       expect(overview.clusters[0]?.totals.occurrences).toBe(6);
       expect(overview.topNamespaces.map((n) => n.namespace)).toEqual(['payments']);
+    });
+
+    it('narrows the overview to a cluster without widening the grants', async () => {
+      const one = overviewSchema.parse(
+        (await get(`/api/v1/overview?clusterId=${alpha}`, paymentsOnly()).expect(200)).body,
+      );
+      expect(one.totals).toMatchObject({ occurrences: 6, uniqueVulnerabilities: 4 });
+      expect(one.reports).toBe(2);
+      expect(one.topNamespaces.map((n) => n.namespace)).toEqual(['payments']);
+      // A cluster outside the grants is not found, as on /clusters/:id.
+      await get(`/api/v1/overview?clusterId=${bravo}`, paymentsOnly()).expect(404);
     });
 
     it('hides other namespaces, other clusters, and cluster-scoped reports', async () => {

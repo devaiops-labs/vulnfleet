@@ -19,7 +19,7 @@ function CreateGroupForm() {
     event.preventDefault();
     create.mutate(
       { name, description: description.trim() === '' ? null : description },
-      { onSuccess: (group) => void navigate(`/admin/groups/${group.id}`) },
+      { onSuccess: (group) => void navigate(`/system/groups/${group.id}`) },
     );
   };
   return (
@@ -137,7 +137,7 @@ export function AdminGroupsPage() {
                     <tr key={group.id} className={rowClass}>
                       <Td>
                         <Link
-                          to={`/admin/groups/${group.id}`}
+                          to={`/system/groups/${group.id}`}
                           className="font-medium underline-offset-4 hover:underline"
                         >
                           {group.name}

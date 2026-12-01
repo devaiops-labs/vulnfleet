@@ -76,11 +76,38 @@ const page = <T,>(items: T[]) => ({ items, page: 1, pageSize: 50, total: items.l
 describe('admin navigation', () => {
   it('shows the admin screens to platform admins only', async () => {
     mockApi({ '/api/v1/admin/groups': page([]) });
-    renderRoute('/admin/groups');
-    const nav = await screen.findByRole('navigation', { name: 'Main' });
-    for (const name of ['Clusters', 'Groups', 'Users', 'Audit']) {
-      expect(await within(nav).findByRole('link', { name })).toBeInTheDocument();
+    renderRoute('/system/groups');
+    const main = await screen.findByRole('navigation', { name: 'Main' });
+    // One entry in the main menu; the screens are in the System side menu.
+    expect(await within(main).findByRole('link', { name: 'System' })).toBeInTheDocument();
+    expect(within(main).queryByRole('link', { name: 'Groups' })).not.toBeInTheDocument();
+    const side = await screen.findByRole('navigation', { name: 'System' });
+    for (const name of [
+      'Clusters',
+      'Users',
+      'Groups',
+      'Audit',
+      'Branding',
+      'Severity levels',
+      'Suppressions',
+    ]) {
+      expect(within(side).getByRole('link', { name })).toBeInTheDocument();
     }
+    expect(within(side).getByRole('link', { name: 'Groups' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('keeps 0.1 addresses working', async () => {
+    mockApi({ '/api/v1/admin/groups': page([]) });
+    renderRoute('/admin/groups');
+    expect(await screen.findByRole('heading', { name: 'Groups' })).toBeInTheDocument();
+    const side = screen.getByRole('navigation', { name: 'System' });
+    expect(within(side).getByRole('link', { name: 'Groups' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('hides them from other users', async () => {
@@ -88,7 +115,16 @@ describe('admin navigation', () => {
     renderRoute('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     await screen.findByTestId('current-user');
-    expect(within(nav).queryByRole('link', { name: 'Groups' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+  });
+
+  it('refuses the System area to other users', async () => {
+    mockApi({ '/api/v1/auth/me': { ...adminMe, isPlatformAdmin: false } });
+    renderRoute('/system/clusters');
+    expect(
+      await screen.findByText('Only platform admins can open the System area.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'System' })).not.toBeInTheDocument();
   });
 });
 
@@ -100,7 +136,7 @@ describe('group detail', () => {
       '/api/v1/filter-options': filterOptionsBody,
       '/api/v1/admin/users': page([]),
     });
-    renderRoute(`/admin/groups/${GROUP}`);
+    renderRoute(`/system/groups/${GROUP}`);
     expect(await screen.findByRole('heading', { name: 'payments-team' })).toBeInTheDocument();
     expect(screen.getByText('Whole cluster')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove grant alpha/payments' })).toBeInTheDocument();
@@ -120,7 +156,7 @@ describe('group detail', () => {
       '/api/v1/admin/users': page([]),
     });
     const spy = globalThis.fetch as unknown as { mock: { calls: [string, RequestInit?][] } };
-    renderRoute(`/admin/groups/${GROUP}`);
+    renderRoute(`/system/groups/${GROUP}`);
     const user = userEvent.setup();
     const form = await screen.findByRole('form', { name: 'New grant' });
     await within(form).findByRole('option', { name: 'Alpha production (alpha)' });
@@ -145,7 +181,7 @@ describe('group detail', () => {
       '/api/v1/filter-options': filterOptionsBody,
       '/api/v1/admin/users': page([]),
     });
-    renderRoute(`/admin/groups/${GROUP}`);
+    renderRoute(`/system/groups/${GROUP}`);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Delete group' }));
     expect(screen.getByRole('button', { name: 'Delete group and its grants' })).toBeInTheDocument();
@@ -160,7 +196,7 @@ describe('cluster administration', () => {
       [`/api/v1/admin/clusters/${ALPHA}/sync-runs`]: page([]),
       [`/api/v1/admin/clusters/${ALPHA}`]: cluster,
     });
-    renderRoute(`/admin/clusters/${ALPHA}`);
+    renderRoute(`/system/clusters/${ALPHA}`);
     expect(await screen.findByRole('heading', { name: 'Alpha production' })).toBeInTheDocument();
     expect(screen.getByText(/Unauthorized: the token was rejected/)).toBeInTheDocument();
     expect(screen.getAllByText('Failed').length).toBeGreaterThan(0);
@@ -185,7 +221,7 @@ describe('audit log', () => {
         },
       ]),
     });
-    const { container } = renderRoute('/admin/audit');
+    const { container } = renderRoute('/system/audit');
     expect(await screen.findByText('group.created')).toBeInTheDocument();
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();

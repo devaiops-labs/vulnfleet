@@ -256,7 +256,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.2.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');

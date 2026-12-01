@@ -67,6 +67,8 @@ model Cluster {
   lastSyncStatus       SyncStatus?
   lastSyncError        String?
   lastSyncDurationMs   Int?
+  // Fingerprint of the vulnerability settings the cluster's stored data reflects.
+  policyFingerprint    String?
   reportCount          Int         @default(0)
   findingCount         Int         @default(0)
   createdAt            DateTime    @default(now())
@@ -161,6 +163,7 @@ model VulnerabilityReport {
   osEosl            Boolean?
   scannerName       String
   scannerVersion    String
+  // Counts of counted findings only (see Finding.counted); 0 for a superseded report.
   criticalCount     Int
   highCount         Int
   mediumCount       Int
@@ -169,6 +172,12 @@ model VulnerabilityReport {
   findingCount      Int
   fixableCount      Int
   reportUpdatedAt   DateTime
+  // Workload a report belongs to across revisions: a ReplicaSet's name without its
+  // pod-template-hash, a CronJob Job's name without its schedule suffix, else the name.
+  workloadKey       String
+  // A newer report exists for the same workload and container (an older revision kept by
+  // the operator); excluded from every read (docs/adr/0016).
+  superseded        Boolean     @default(false)
   firstSeenAt       DateTime    @default(now())
   lastSeenAt        DateTime
   lastSeenSyncRunId String      @db.Uuid
@@ -177,6 +186,7 @@ model VulnerabilityReport {
 
   @@unique([clusterId, namespace, name])
   @@index([clusterId, lastSeenSyncRunId])
+  @@index([clusterId, namespace, resourceKind, workloadKey, containerName], map: "vulnerability_reports_clusterId_namespace_workloadKey_idx")
   @@index([imageId])
   @@map("vulnerability_reports")
 }
@@ -214,6 +224,9 @@ model Finding {
   packageType      String?
   packagePath      String?
   packagePurl      String? // package URL (pkg:type/namespace/name@version), when reported
+  // Counted under the vulnerability settings: a counted severity, not suppressed, and
+  // in a current (not superseded) report. Every read filters on it (docs/adr/0015).
+  counted          Boolean             @default(true)
 
   @@index([clusterId, namespace, severity])
   @@index([vulnerabilityId, clusterId, namespace])
@@ -448,4 +461,33 @@ model BrandingAsset {
   updatedById String?  @db.Uuid
 
   @@map("branding_assets")
+}
+
+// ─── Vulnerability settings ──────────────────────────────────────
+
+/// Singleton (id = 1), created by the migration.
+model Settings {
+  id          Int        @id @default(1)
+  severities  Severity[] @default([CRITICAL, HIGH]) // counted severities, never empty
+  updatedAt   DateTime   @updatedAt
+  updatedById String?    @db.Uuid
+
+  @@map("settings")
+}
+
+/// A vulnerability left out of every number and list until expiresAt.
+/// Unique case-insensitively (index in the migration).
+model VulnerabilitySuppression {
+  id              String   @id @db.Uuid
+  vulnerabilityId String
+  expiresAt       DateTime
+  description     String?
+  createdAt       DateTime @default(now())
+  createdById     String?  @db.Uuid
+  createdBy       String? // username at the time
+  updatedAt       DateTime @updatedAt
+  updatedById     String?  @db.Uuid
+
+  @@index([expiresAt])
+  @@map("vulnerability_suppressions")
 }

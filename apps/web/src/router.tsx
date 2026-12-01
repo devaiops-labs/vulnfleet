@@ -1,9 +1,21 @@
-import type { RouteObject } from 'react-router';
+import { Navigate, useLocation, type RouteObject } from 'react-router';
 import { AppLayout } from '@/components/app-layout';
+import { SystemLayout } from '@/components/system-layout';
 import { LoginPage } from '@/routes/login-page';
 import { ErrorPage } from '@/routes/error-page';
 import { NotFoundPage } from '@/routes/not-found-page';
 import { OverviewPage } from '@/routes/overview-page';
+
+/** /admin/... (0.1.x) to /system/..., keeping the rest of the address. */
+function LegacyAdminRedirect() {
+  const location = useLocation();
+  return (
+    <Navigate
+      to={`${location.pathname.replace(/^\/admin/, '/system')}${location.search}`}
+      replace
+    />
+  );
+}
 
 // The landing page ships in the main bundle; other screens load on first visit.
 export const routes: RouteObject[] = [
@@ -45,47 +57,78 @@ export const routes: RouteObject[] = [
         lazy: async () => ({ Component: (await import('@/routes/images-page')).ImagesPage }),
       },
       {
-        path: 'admin/users',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-users-page')).AdminUsersPage,
-        }),
+        path: 'system',
+        element: <SystemLayout />,
+        children: [
+          { index: true, element: <Navigate to="/system/clusters" replace /> },
+          {
+            path: 'clusters',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-clusters-page')).AdminClustersPage,
+            }),
+          },
+          {
+            path: 'clusters/:id',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-cluster-page')).AdminClusterPage,
+            }),
+          },
+          {
+            path: 'users',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-users-page')).AdminUsersPage,
+            }),
+          },
+          {
+            path: 'groups',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-groups-page')).AdminGroupsPage,
+            }),
+          },
+          {
+            path: 'groups/:id',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-group-page')).AdminGroupPage,
+            }),
+          },
+          {
+            path: 'audit',
+            lazy: async () => ({
+              Component: (await import('@/routes/admin-audit-page')).AdminAuditPage,
+            }),
+          },
+          {
+            path: 'settings',
+            children: [
+              { index: true, element: <Navigate to="/system/settings/branding" replace /> },
+              {
+                path: 'branding',
+                lazy: async () => ({
+                  Component: (await import('@/routes/admin-branding-page')).AdminBrandingPage,
+                }),
+              },
+              {
+                path: 'severities',
+                lazy: async () => ({
+                  Component: (await import('@/routes/settings-severities-page'))
+                    .SettingsSeveritiesPage,
+                }),
+              },
+              {
+                path: 'suppressions',
+                lazy: async () => ({
+                  Component: (await import('@/routes/settings-suppressions-page'))
+                    .SettingsSuppressionsPage,
+                }),
+              },
+            ],
+          },
+        ],
       },
-      {
-        path: 'admin/branding',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-branding-page')).AdminBrandingPage,
-        }),
-      },
-      {
-        path: 'admin/groups',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-groups-page')).AdminGroupsPage,
-        }),
-      },
-      {
-        path: 'admin/groups/:id',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-group-page')).AdminGroupPage,
-        }),
-      },
-      {
-        path: 'admin/clusters',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-clusters-page')).AdminClustersPage,
-        }),
-      },
-      {
-        path: 'admin/clusters/:id',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-cluster-page')).AdminClusterPage,
-        }),
-      },
-      {
-        path: 'admin/audit',
-        lazy: async () => ({
-          Component: (await import('@/routes/admin-audit-page')).AdminAuditPage,
-        }),
-      },
+      // Addresses of 0.1.x, kept so bookmarks keep working.
+      { path: 'admin', element: <Navigate to="/system" replace /> },
+      { path: 'admin/branding', element: <Navigate to="/system/settings/branding" replace /> },
+      { path: 'admin/*', element: <LegacyAdminRedirect /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

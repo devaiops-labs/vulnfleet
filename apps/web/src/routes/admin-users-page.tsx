@@ -238,7 +238,7 @@ function UserAccess({ user }: { user: UserDto }) {
           : groups.map((group, index) => (
               <span key={group.id}>
                 {index > 0 && ', '}
-                <Link to={`/admin/groups/${group.id}`} className="underline underline-offset-4">
+                <Link to={`/system/groups/${group.id}`} className="underline underline-offset-4">
                   {group.name}
                 </Link>
               </span>

@@ -144,6 +144,11 @@ describe('route inventory: authentication, roles, and CSRF on every route', () =
       'POST /api/v1/admin/clusters',
       'PUT /api/v1/admin/branding/assets/:kind',
       'DELETE /api/v1/admin/groups/:id',
+      'GET /api/v1/settings/vulnerabilities',
+      'PUT /api/v1/admin/settings/vulnerabilities',
+      'POST /api/v1/admin/suppressions',
+      'PATCH /api/v1/admin/suppressions/:id',
+      'DELETE /api/v1/admin/suppressions/:id',
       ...PUBLIC_ROUTES,
     ]) {
       expect(keys).toContain(known);

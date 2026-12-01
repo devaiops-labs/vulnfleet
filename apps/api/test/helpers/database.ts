@@ -37,3 +37,18 @@ export async function sqlClient(url: string): Promise<pg.Client> {
   await client.connect();
   return client;
 }
+
+/**
+ * Counts every severity (the default counts CRITICAL and HIGH only). For scenarios
+ * written before the vulnerability settings existed, whose fixtures expect every finding.
+ */
+export async function countEverySeverity(url: string): Promise<void> {
+  const client = await sqlClient(url);
+  try {
+    await client.query(
+      `UPDATE settings SET severities = '{CRITICAL,HIGH,MEDIUM,LOW,UNKNOWN}', "updatedAt" = now()`,
+    );
+  } finally {
+    await client.end();
+  }
+}

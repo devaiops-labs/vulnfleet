@@ -14,6 +14,13 @@ creates:
 The role covers `vulnerabilityreports` and `clustervulnerabilityreports` in the
 `aquasecurity.github.io` group. It grants no access to Secrets, Pods, or any other resource.
 
+> **Shortcut:** the Register cluster form in Vulnfleet (**System > Clusters**) has a
+> **Show setup commands** button. It generates one POSIX shell script (sh, bash, or zsh) for your kube context and
+> namespace that runs steps 1 to 3 below (creating the namespace if it does not exist) and
+> prints the three values without writing files. It applies the same objects as
+> `vulnfleet-reader.yaml`, so the rest of this page (rotation, removal) applies unchanged,
+> with your namespace in place of `vulnfleet-system`.
+
 > Run these commands with a kubeconfig context that points to the cluster you are
 > onboarding. Double-check `kubectl config current-context` first.
 
@@ -62,7 +69,7 @@ aws eks describe-cluster --name <cluster> \
 With a private endpoint, run the collector in a network that can reach it and allow HTTPS
 from the collector in the cluster security group.
 
-Register the cluster in Vulnfleet (Administration > Clusters, or `POST /api/v1/admin/clusters`)
+Register the cluster in Vulnfleet (System > Clusters, or `POST /api/v1/admin/clusters`)
 with the URL, the content of `cluster-ca.pem`, and the token. Then **delete the local files**:
 
 ```bash

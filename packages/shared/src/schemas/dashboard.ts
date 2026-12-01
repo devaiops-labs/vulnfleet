@@ -89,6 +89,10 @@ export const overviewSchema = z.object({
 });
 export type Overview = z.infer<typeof overviewSchema>;
 
+/** Overview of one cluster instead of the whole fleet in scope. */
+export const overviewQuerySchema = z.object({ clusterId: uuid.optional() });
+export type OverviewQuery = z.infer<typeof overviewQuerySchema>;
+
 // ─── Namespaces ──────────────────────────────────────────────────
 
 export const namespaceSummarySchema = z.object({

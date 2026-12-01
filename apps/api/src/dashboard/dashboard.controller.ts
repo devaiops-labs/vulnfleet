@@ -9,6 +9,7 @@ import {
   imageListQuerySchema,
   imageListSchema,
   imageSummarySchema,
+  overviewQuerySchema,
   overviewSchema,
   trendQuerySchema,
   trendSchema,
@@ -23,6 +24,7 @@ import {
   type ImageListQuery,
   type ImageSummary,
   type Overview,
+  type OverviewQuery,
   type Paginated,
   type Trend,
   type TrendQuery,
@@ -77,10 +79,16 @@ export class DashboardController {
   ) {}
 
   @Get('overview')
-  @ApiOperation({ summary: 'Totals and per-cluster summary of everything in scope' })
+  @ApiOperation({
+    summary: 'Totals and per-cluster summary of everything in scope, or of one cluster',
+  })
   @ApiResponse({ status: 200, schema: openApiSchema(overviewSchema) })
-  async overview(@CurrentPrincipal() principal: Principal): Promise<Overview> {
-    return this.dashboard.overview(await this.access.resolve(principal));
+  @ApiResponse({ status: 404, description: 'clusterId is not a cluster in scope' })
+  async overview(
+    @Query(zod(overviewQuerySchema)) query: OverviewQuery,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<Overview> {
+    return this.dashboard.overview(await this.access.resolve(principal), query);
   }
 
   @Get('clusters/:id')

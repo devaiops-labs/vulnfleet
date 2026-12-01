@@ -5,6 +5,8 @@ import { DecryptionError } from '../crypto/token-cipher.js';
 import type { ClusterClient, TrivyResource } from '../k8s/cluster-client.js';
 import { ClusterApiError, toClusterApiError } from '../k8s/errors.js';
 import { MetricsService } from '../metrics/metrics.service.js';
+import { PolicyRepository } from '../settings/policy.repository.js';
+import type { VulnerabilityPolicy } from '../settings/vulnerability-policy.js';
 import { ClusterClientFactory } from './cluster-client.factory.js';
 import { reportKeyOf, SyncRepository, type RunCounters } from './sync.repository.js';
 import {
@@ -54,7 +56,23 @@ export class ClusterSyncService {
     @Inject(SyncRepository) private readonly repository: SyncRepository,
     @Inject(ClusterClientFactory) private readonly clients: ClusterClientFactory,
     @Inject(MetricsService) private readonly metrics: MetricsService,
+    @Inject(PolicyRepository) private readonly policies: PolicyRepository,
   ) {}
+
+  /**
+   * Applies the current vulnerability policy to the cluster's stored data and refreshes
+   * today's snapshot. Must be called while holding the cluster lock.
+   */
+  async applyPolicy(clusterId: string): Promise<VulnerabilityPolicy> {
+    const policy = await this.policies.current();
+    const changed = await this.repository.applyPolicy(clusterId, policy);
+    await this.repository.refreshDailySnapshot(clusterId, new Date().toISOString().slice(0, 10));
+    this.logger.log(
+      { clusterId, fingerprint: policy.fingerprint, findingsChanged: changed },
+      'Vulnerability settings applied',
+    );
+    return policy;
+  }
 
   /** Must be called while holding the cluster lock. */
   async sync(
@@ -82,6 +100,7 @@ export class ClusterSyncService {
     let status: SyncOutcome['status'];
     let errorMessage: string | null = null;
     try {
+      const policy = await this.policies.current();
       client = this.clients.create(credentials);
       let unidentifiedSkips = false;
       for (const { resource, optional } of RESOURCES) {
@@ -92,6 +111,7 @@ export class ClusterSyncService {
           clusterId,
           runId,
           counters,
+          policy,
           signal,
         );
         unidentifiedSkips ||= result.unidentifiedSkips;
@@ -103,7 +123,9 @@ export class ClusterSyncService {
       } else {
         counters.reportsDeleted = await this.repository.sweep(clusterId, runId);
       }
-      await this.repository.refreshDailySnapshot(clusterId, new Date().toISOString().slice(0, 10));
+      // Resolves superseded reports and re-reads the policy, in case it changed during the
+      // listing; then refreshes today's snapshot.
+      await this.applyPolicy(clusterId);
       status = counters.reportsSkipped > 0 ? 'PARTIAL' : 'SUCCESS';
       if (status === 'PARTIAL') {
         errorMessage = `${counters.reportsSkipped} report(s) skipped due to validation errors`;
@@ -118,6 +140,15 @@ export class ClusterSyncService {
       }
     } finally {
       await client?.close();
+    }
+    if (status === 'FAILED' && counters.reportsWritten > 0) {
+      // Reports written before the failure may be newer revisions: keep the selection of
+      // current reports right. Nothing is deleted.
+      await this.repository
+        .applyPolicy(clusterId, await this.policies.current())
+        .catch((error: unknown) => {
+          this.logger.error({ ...log, err: error }, 'Applying vulnerability settings failed');
+        });
     }
 
     const finishedAt = new Date();
@@ -148,6 +179,7 @@ export class ClusterSyncService {
     clusterId: string,
     runId: string,
     counters: RunCounters,
+    policy: VulnerabilityPolicy,
     signal: AbortSignal | undefined,
   ): Promise<{ unidentifiedSkips: boolean }> {
     let continueToken: string | undefined;
@@ -181,7 +213,14 @@ export class ClusterSyncService {
         throw clusterError;
       }
       counters.pages += 1;
-      const result = await this.processPage(page.items, resource, clusterId, runId, counters);
+      const result = await this.processPage(
+        page.items,
+        resource,
+        clusterId,
+        runId,
+        counters,
+        policy,
+      );
       unidentifiedSkips ||= result.unidentifiedSkips;
       continueToken = page.continueToken;
       if (!continueToken) return { unidentifiedSkips };
@@ -194,6 +233,7 @@ export class ClusterSyncService {
     clusterId: string,
     runId: string,
     counters: RunCounters,
+    policy: VulnerabilityPolicy,
   ): Promise<{ unidentifiedSkips: boolean }> {
     const now = new Date();
     const valid: NormalizedReport[] = [];
@@ -205,6 +245,16 @@ export class ClusterSyncService {
       const parsed = parseTrivyReport(item, resource);
       if (parsed.ok) {
         valid.push(parsed.report);
+        if (parsed.report.duplicateFindings > 0) {
+          this.logger.debug(
+            {
+              clusterId,
+              report: reportKeyOf(parsed.report.namespace, parsed.report.name),
+              count: parsed.report.duplicateFindings,
+            },
+            'Repeated vulnerability entries dropped',
+          );
+        }
         if (parsed.report.unknownSeverities > 0) {
           this.logger.warn(
             {
@@ -250,7 +300,13 @@ export class ClusterSyncService {
     }
     await this.repository.upsertCatalog([...catalog.values()]);
     for (const report of changed) {
-      counters.findingsWritten += await this.repository.writeReport(clusterId, runId, report, now);
+      counters.findingsWritten += await this.repository.writeReport(
+        clusterId,
+        runId,
+        report,
+        now,
+        policy,
+      );
       counters.reportsWritten += 1;
     }
     return { unidentifiedSkips };

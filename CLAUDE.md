@@ -19,7 +19,7 @@ Use `vulnfleet` for the repository, package scope (`@vulnfleet/*`), container im
 
 Show the name and tagline on the login screen and in the README, and the name in the application header (with the tagline where space allows). Define both in a single shared constant. Vulnfleet is not affiliated with Aqua Security: state this in the README and do not use Trivy or Aqua logos.
 
-These are the defaults. Platform admins can rebrand an installation on the Branding page (product name, tagline, sign-in message, accent color, default theme, logos, favicon; `docs/adr/0012`). Code reads the effective branding (`useBranding()` in the web, `BrandingService` in the api), never `BRAND` directly, except for defaults and for the "Powered by Vulnfleet" footer that stays on rebranded installations. Uploaded images are raster only (PNG, JPEG, WebP; PNG or ICO for the favicon), typed from their bytes; SVG is refused.
+These are the defaults. Platform admins can rebrand an installation on the System > Settings > Branding page (product name, tagline, sign-in message, accent color, default theme, logos, favicon; `docs/adr/0012`). Code reads the effective branding (`useBranding()` in the web, `BrandingService` in the api), never `BRAND` directly, except for defaults and for the "Powered by Vulnfleet" footer that stays on rebranded installations. Uploaded images are raster only (PNG, JPEG, WebP; PNG or ICO for the favicon), typed from their bytes; SVG is refused.
 
 ## Language
 
@@ -56,7 +56,7 @@ e2e/          # Playwright end-to-end tests
 docker-compose.yml
 ```
 
-Organize the backend by domain: `clusters`, `sync`, `reports`, `auth`, `users`, `groups`, `access`, `audit`. Controllers never access Prisma directly.
+Organize the backend by domain: `clusters`, `sync`, `reports`, `auth`, `users`, `groups`, `access`, `audit`, `branding`, `settings`. Controllers never access Prisma directly.
 
 ## Commands
 
@@ -89,6 +89,7 @@ Scripts must work on Windows (WSL) and Linux: no shell-specific syntax in `packa
 - The collector reaches cluster APIs only through `src/k8s/cluster-client.ts`: a custom undici transport that trusts only the cluster CA, re-checks resolved addresses, and caps timeouts and response size (`docs/adr/0006`). Report storage and removal follow `docs/adr/0007`.
 - Every state-changing request needs the header `X-Vulnfleet-CSRF: 1` (`docs/adr/0008`).
 - Report reads go through `AccessScope` (`src/access/`): repositories take the scope as the first argument and use `scopeCondition()` from `scope-sql.ts`, the only place that turns a scope into SQL (`docs/adr/0009`). With `AUTH_MODE=dev`, `X-Vulnfleet-Dev-Grants` simulates a restricted user.
+- What is counted (`docs/adr/0015`, `docs/adr/0016`): only counted severities (global setting, Critical and High by default), without vulnerabilities under an active suppression, and only the newest report of each workload and container. The collector stores the result (`findings.counted`, report counts, `vulnerability_reports.superseded`, today's snapshots) after each sync and whenever the policy fingerprint changes; the API never filters severities or suppressions on its own. Every dashboard query goes through `visible()` (scope plus `f.counted` / `NOT r.superseded`).
 - Unique-CVE counts for callers who see a whole cluster or the whole fleet come from counts stored at sync time (`daily_cluster_stats`, `daily_fleet_stats`); partial scopes are counted live through `AccessScope` (`docs/adr/0013`). Count unique values with `COUNT(*)` over `SELECT DISTINCT`, not `COUNT(DISTINCT)`, on large tables.
 - The `api` is stateless and scales horizontally. The `collector` uses a PostgreSQL advisory lock per cluster to prevent concurrent syncs, held on a dedicated connection outside the Prisma pool (`docs/adr/0004`).
 
@@ -110,6 +111,7 @@ Rules:
 - Reports that disappeared from a cluster are removed only after a complete and successful list. An error, timeout, 401, 403, or interrupted pagination deletes nothing.
 - A failure in one cluster does not affect the others. Use timeouts, retry with backoff, and a concurrency limit.
 - Validate payloads with Zod, tolerating unknown fields and missing optional ones (`fixedVersion`, `score`, `title`, `primaryLink`, `description`). An invalid report is logged and skipped, and the sync is marked as partial. An item skipped due to a validation error does not count as removed.
+- Reports of older revisions of a workload stay in the cluster until the operator's TTL or the ReplicaSet's deletion. They are stored but marked superseded: the newest `updateTimestamp` per namespace, kind, `workloadKey` (name without the pod-template-hash or CronJob suffix), and container wins (`docs/adr/0016`). Identical vulnerability entries in one report are stored once.
 - Reports can be large. Process page by page, write in batches, and never hold a whole cluster in memory.
 - Record per cluster: last successful sync, last error, duration, and counts. The UI shows when data is stale.
 - Store a daily snapshot of counts per cluster and namespace for trend charts (occurrences, by severity, fixable). Occurrences can be summed across namespaces; unique CVEs cannot, so unique-CVE trends use a daily per-namespace set of CVE IDs.
@@ -122,7 +124,7 @@ Rules:
 
 - Each cluster is registered with a name, API URL, CA certificate, and ServiceAccount token.
 - The ClusterRole contains only `get`, `list`, and `watch` on the two CRDs above. No access to Secrets, Pods, or any other resource.
-- `deploy/cluster-rbac/` provides the Namespace, ServiceAccount, ClusterRole, ClusterRoleBinding, and a Secret of type `kubernetes.io/service-account-token`, with extraction and rotation instructions.
+- `deploy/cluster-rbac/` provides the Namespace, ServiceAccount, ClusterRole, ClusterRoleBinding, and a Secret of type `kubernetes.io/service-account-token`, with extraction and rotation instructions. The Register cluster form generates the same objects as a bash script (`apps/web/src/features/admin/cluster-setup-script.ts`); a web test fails if the two drift apart, so change both together.
 - Tokens are encrypted in the database with AES-256-GCM, a unique IV per record, and a key from an environment variable, with a key version identifier to allow rotation.
 - The token is write-only: never returned by the API, never present in logs, errors, or audit records.
 - Never disable TLS verification, not even in development.
@@ -167,7 +169,7 @@ Model:
 - `Group` 1:N `Grant`
 - `Grant` = cluster + namespace. `namespace = null` means the whole cluster. The namespace is free text, not a reference: a grant is valid before the namespace appears in any report.
 - Deleting a cluster deletes its reports, snapshots, and grants. Audit records are kept.
-- Global role `platform_admin`: manages clusters, users, groups, and grants, and sees everything.
+- Global role `platform_admin`: manages clusters, users, groups, grants, and settings (branding, severity levels, suppressions), and sees everything.
 
 Rules (mandatory):
 
@@ -177,7 +179,7 @@ Rules (mandatory):
 - It applies to lists, details, totals, charts, trends, search, filter options, and exports. A total must never include out-of-scope data.
 - An out-of-scope resource returns 404.
 - Every new endpoint that returns data needs a test proving that a user without grants sees nothing and a user with partial grants sees only their part.
-- Audit: logins, changes to clusters, groups, members, grants, and roles, and exports.
+- Audit: logins, changes to clusters, groups, members, grants, roles, branding, and vulnerability settings and suppressions, and exports.
 - Grants are read from the database on every request (no cache), so revoking access applies at the next request (`docs/adr/0011`).
 
 ## API
@@ -195,7 +197,7 @@ Screens:
 - Cluster, namespace, workload/image
 - CVE search: where it appears
 - Vulnerability list with filters (severity, fix available, package, image) and CSV export
-- Administration: clusters, users, groups, permissions, and audit log
+- System (platform admins only; one main-menu entry with a side menu): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions). Routes live under `/system`; `/admin/...` redirects there.
 
 Rules:
 
@@ -203,6 +205,7 @@ Rules:
 - Every state is handled: loading, empty, error, forbidden, and stale data.
 - Always distinguish "occurrences" from "unique CVEs" in labels and queries.
 - Severity is never conveyed by color alone. Support light and dark themes.
+- Show only counted severities (`useCountedSeverities()`) in tiles, legends, columns, charts, and filters.
 - Links coming from reports are untrusted data: accept only `http` and `https`, with `rel="noopener noreferrer"`. Never use `dangerouslySetInnerHTML`.
 - CSV export must neutralize formulas (cells starting with `=`, `+`, `-`, `@`, tab, or CR).
 

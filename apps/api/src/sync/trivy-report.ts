@@ -108,6 +108,8 @@ export interface NormalizedReport {
   contentHash: string;
   resourceKind: string;
   resourceName: string;
+  /** The workload across revisions: see workloadKeyOf(). */
+  workloadKey: string;
   resourceNamespace: string;
   containerName: string;
   image: { registry: string; repository: string; tag: string; digest: string };
@@ -123,6 +125,8 @@ export interface NormalizedReport {
   catalog: CatalogEntry[];
   /** Number of findings whose severity was not recognized and was stored as UNKNOWN. */
   unknownSeverities: number;
+  /** Entries repeated verbatim in the report (same id, package, version, and location), dropped. */
+  duplicateFindings: number;
 }
 
 export interface ReportKey {
@@ -170,6 +174,27 @@ function parseDate(value: string | null | undefined): Date | null {
   if (!value) return null;
   const time = Date.parse(value);
   return Number.isNaN(time) ? null : new Date(time);
+}
+
+/** pod-template-hash: rand.SafeEncodeString of a 32-bit hash (no vowels, no 0, 1, 3). */
+const REPLICASET_SUFFIX = /-[bcdfghjklmnpqrstvwxz2456789]{5,10}$/;
+/** Jobs created by a CronJob: "<cronjob>-<scheduled time in minutes>". */
+const CRONJOB_JOB_SUFFIX = /-[0-9]{8,}$/;
+
+/**
+ * The workload a report belongs to across revisions. A Deployment rollout creates a new
+ * ReplicaSet ("<deployment>-<pod-template-hash>") and the operator scans it under a new
+ * report name, while the reports of older ReplicaSets stay until their TTL expires or the
+ * ReplicaSet is deleted. Reports with the same key and container are revisions of one
+ * workload; only the newest is current (docs/adr/0016). Keep in sync with the migration
+ * 20261201120000_v0_2_vulnerability_settings.
+ */
+export function workloadKeyOf(kind: string, name: string): string {
+  if (kind === 'ReplicaSet' && REPLICASET_SUFFIX.test(name)) {
+    return name.replace(REPLICASET_SUFFIX, '');
+  }
+  if (kind === 'Job' && CRONJOB_JOB_SUFFIX.test(name)) return name.replace(CRONJOB_JOB_SUFFIX, '');
+  return name;
 }
 
 export function normalizeSeverity(value: string | null | undefined): {
@@ -227,18 +252,17 @@ export function parseTrivyReport(item: unknown, resource: TrivyResource): ParseR
   };
   let fixableCount = 0;
   let unknownSeverities = 0;
+  let duplicateFindings = 0;
+  const seen = new Set<string>();
   const catalog = new Map<string, CatalogEntry>();
   const findings: NormalizedFinding[] = [];
 
   for (const vulnerability of report.vulnerabilities ?? []) {
     const { severity, recognized } = normalizeSeverity(vulnerability.severity);
-    if (!recognized) unknownSeverities += 1;
     const fixedVersion = clip(vulnerability.fixedVersion, 1_024);
     const hasFix = fixedVersion !== null;
-    counts[severity] += 1;
-    if (hasFix) fixableCount += 1;
     const id = vulnerability.vulnerabilityID;
-    findings.push({
+    const finding: NormalizedFinding = {
       vulnerabilityId: id,
       severity,
       score: vulnerability.score ?? null,
@@ -251,7 +275,26 @@ export function parseTrivyReport(item: unknown, resource: TrivyResource): ParseR
       packageType: clip(vulnerability.packageType, 128),
       packagePath: clip(vulnerability.packagePath, 2_048),
       packagePurl: purl(vulnerability.packagePURL),
-    });
+    };
+    // The same entry listed twice is one occurrence, not two.
+    const identity = JSON.stringify([
+      id,
+      finding.packageName,
+      finding.installedVersion,
+      finding.fixedVersion,
+      finding.target,
+      finding.packagePath,
+      finding.packagePurl,
+    ]);
+    if (seen.has(identity)) {
+      duplicateFindings += 1;
+      continue;
+    }
+    seen.add(identity);
+    if (!recognized) unknownSeverities += 1;
+    counts[severity] += 1;
+    if (hasFix) fixableCount += 1;
+    findings.push(finding);
     const existing = catalog.get(id);
     const entry: CatalogEntry = {
       id,
@@ -263,6 +306,9 @@ export function parseTrivyReport(item: unknown, resource: TrivyResource): ParseR
     };
     catalog.set(id, entry);
   }
+
+  const resourceKind = labels[LABEL_KIND] ?? owner?.kind ?? 'Unknown';
+  const resourceName = labels[LABEL_NAME] ?? owner?.name ?? metadata.name;
 
   const contentHash = createHash('sha256')
     .update(JSON.stringify({ labels, owner: metadata.ownerReferences ?? null, report }))
@@ -277,8 +323,9 @@ export function parseTrivyReport(item: unknown, resource: TrivyResource): ParseR
       uid: metadata.uid ?? '',
       resourceVersion: metadata.resourceVersion ?? '',
       contentHash,
-      resourceKind: labels[LABEL_KIND] ?? owner?.kind ?? 'Unknown',
-      resourceName: labels[LABEL_NAME] ?? owner?.name ?? metadata.name,
+      resourceKind,
+      resourceName,
+      workloadKey: workloadKeyOf(resourceKind, resourceName),
       resourceNamespace: labels[LABEL_NAMESPACE] ?? namespace,
       containerName: labels[LABEL_CONTAINER] ?? '',
       image: {
@@ -298,6 +345,7 @@ export function parseTrivyReport(item: unknown, resource: TrivyResource): ParseR
       findings,
       catalog: [...catalog.values()],
       unknownSeverities,
+      duplicateFindings,
     },
   };
 }

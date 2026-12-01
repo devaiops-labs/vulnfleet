@@ -74,6 +74,50 @@ describe('overview', () => {
     );
   });
 
+  it('narrows the overview to one cluster from a picker kept in the URL', async () => {
+    const BRAVO = '00000000-0000-4000-8000-0000000000b2';
+    const calls = mockApi({
+      ...baseRoutes,
+      '/api/v1/filter-options': {
+        ...filterOptionsBody,
+        clusters: [
+          ...filterOptionsBody.clusters,
+          { id: BRAVO, name: 'bravo', displayName: 'Bravo staging' },
+        ],
+      },
+    });
+    renderRoute('/');
+    const user = userEvent.setup();
+    expect(await screen.findByRole('heading', { name: 'Fleet overview' })).toBeInTheDocument();
+    const picker = await screen.findByLabelText('Cluster');
+    expect(within(picker).getByRole('option', { name: 'All clusters' })).toBeInTheDocument();
+    await user.selectOptions(picker, BRAVO);
+    expect(
+      await screen.findByRole('heading', { name: 'Bravo staging overview' }),
+    ).toBeInTheDocument();
+    const requested = (path: string) =>
+      calls.some((url) => url.pathname === path && url.searchParams.get('clusterId') === BRAVO);
+    expect(requested('/api/v1/overview')).toBe(true);
+    expect(requested('/api/v1/trends')).toBe(true);
+    expect(requested('/api/v1/images')).toBe(true);
+    await user.selectOptions(picker, '');
+    expect(await screen.findByRole('heading', { name: 'Fleet overview' })).toBeInTheDocument();
+  });
+
+  it('opens the overview of the cluster in the URL', async () => {
+    const calls = mockApi(baseRoutes);
+    renderRoute(`/?clusterId=${ALPHA}`);
+    expect(
+      await screen.findByRole('heading', { name: 'Alpha production overview' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Cluster')).toHaveValue(ALPHA);
+    expect(
+      calls.some(
+        (url) => url.pathname === '/api/v1/overview' && url.searchParams.get('clusterId') === ALPHA,
+      ),
+    ).toBe(true);
+  });
+
   it('explains an empty scope instead of showing zeros', async () => {
     mockApi({
       ...baseRoutes,

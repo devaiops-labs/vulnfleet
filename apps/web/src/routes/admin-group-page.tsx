@@ -91,7 +91,7 @@ function GroupSettings({ group }: { group: GroupDetailDto }) {
                 disabled={remove.isPending}
                 onConfirm={() => {
                   remove.mutate(group.id, {
-                    onSuccess: () => void navigate('/admin/groups', { replace: true }),
+                    onSuccess: () => void navigate('/system/groups', { replace: true }),
                   });
                 }}
               >
@@ -364,7 +364,7 @@ export function AdminGroupPage() {
   return (
     <div className="grid gap-6">
       <Link
-        to="/admin/groups"
+        to="/system/groups"
         className="inline-flex items-center gap-1 justify-self-start text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden />

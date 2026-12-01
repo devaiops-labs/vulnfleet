@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestCollector, type TestCollector } from '../helpers/collector.js';
-import { createTestDatabase } from '../helpers/database.js';
+import { countEverySeverity, createTestDatabase } from '../helpers/database.js';
 import { FakeKubeApi, status } from '../helpers/fake-kube-api.js';
 import { FAKE_TOKEN, loadReport, NAMESPACED_FIXTURES } from '../helpers/fixtures.js';
 
@@ -18,6 +18,7 @@ describe('cluster sync (fake Kubernetes API + PostgreSQL)', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
+    await countEverySeverity(database.url);
     await kube.start();
     collector = await createTestCollector(database.url, { SYNC_PAGE_SIZE: '2' });
   });

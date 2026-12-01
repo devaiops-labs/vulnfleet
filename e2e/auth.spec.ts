@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { openSystem } from './system.js';
 
 /**
  * Real sign-in against the compose environment: the development Keycloak realm
@@ -44,10 +45,7 @@ test.describe('authentication', () => {
     await keycloakSignIn(page, 'alice');
     await expect(page.getByTestId('current-user')).toContainText('Alice Admin');
     await expect(page.getByTestId('current-user')).toContainText('Single sign-on');
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Users' })
-      .click();
+    await openSystem(page, 'Users');
     await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
 
     await page.getByRole('button', { name: 'New local user' }).click();
@@ -86,7 +84,7 @@ test.describe('authentication', () => {
     await expect(page.getByTestId('current-user')).toContainText('Carol Local');
     await expect(page.getByTestId('current-user')).toContainText('Local account');
     await expect(
-      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Users' }),
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'System' }),
     ).toHaveCount(0);
     expect((await page.request.get('/api/v1/admin/users')).status()).toBe(403);
 

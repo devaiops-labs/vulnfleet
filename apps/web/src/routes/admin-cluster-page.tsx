@@ -347,7 +347,7 @@ export function AdminClusterPage() {
   return (
     <div className="grid gap-6">
       <Link
-        to="/admin/clusters"
+        to="/system/clusters"
         className="inline-flex items-center gap-1 justify-self-start text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="size-4" aria-hidden />
@@ -406,7 +406,7 @@ export function AdminClusterPage() {
                     disabled={remove.isPending}
                     onConfirm={() => {
                       remove.mutate(data.id, {
-                        onSuccess: () => void navigate('/admin/clusters', { replace: true }),
+                        onSuccess: () => void navigate('/system/clusters', { replace: true }),
                       });
                     }}
                   >

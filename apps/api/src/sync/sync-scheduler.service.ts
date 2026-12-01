@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
+import { PolicyRepository } from '../settings/policy.repository.js';
 import { ClusterLockService } from './cluster-lock.service.js';
 import { ClusterSyncService } from './cluster-sync.service.js';
 import { ConnectionTestService } from './connection-test.service.js';
@@ -19,8 +20,9 @@ const SHUTDOWN_GRACE_MS = 20_000;
 
 /**
  * Collector loop. Every tick it starts syncs for due clusters (up to
- * SYNC_CONCURRENCY at once, each under a per-cluster advisory lock), runs pending
- * connection tests, and hourly purges history past its retention.
+ * SYNC_CONCURRENCY at once, each under a per-cluster advisory lock), applies changed
+ * vulnerability settings, runs pending connection tests, and hourly purges history
+ * past its retention.
  * A failure in one cluster never affects the others.
  */
 @Injectable()
@@ -39,6 +41,7 @@ export class SyncSchedulerService implements OnApplicationBootstrap, OnApplicati
     @Inject(ClusterLockService) private readonly locks: ClusterLockService,
     @Inject(ClusterSyncService) private readonly syncs: ClusterSyncService,
     @Inject(ConnectionTestService) private readonly tests: ConnectionTestService,
+    @Inject(PolicyRepository) private readonly policies: PolicyRepository,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -69,6 +72,7 @@ export class SyncSchedulerService implements OnApplicationBootstrap, OnApplicati
     this.ticking = true;
     try {
       await this.scheduleSyncs();
+      await this.schedulePolicyUpdates();
       await this.scheduleConnectionTests();
       await this.runRetentionIfDue();
     } catch (error) {
@@ -99,6 +103,35 @@ export class SyncSchedulerService implements OnApplicationBootstrap, OnApplicati
         })
         .catch((error: unknown) => {
           this.logger.error({ err: error, cluster: cluster.name }, 'Cluster sync crashed');
+        })
+        .finally(() => {
+          this.inFlight.delete(cluster.id);
+        });
+      this.inFlight.set(cluster.id, task);
+    }
+  }
+
+  /**
+   * Applies changed vulnerability settings (or an expired suppression) to clusters whose
+   * data reflects an older policy, without contacting them. Shares the sync slots and
+   * the cluster lock with syncs; a cluster being synced is applied at the end of its sync.
+   */
+  private async schedulePolicyUpdates(): Promise<void> {
+    const free = this.env.SYNC_CONCURRENCY - this.inFlight.size;
+    if (free <= 0) return;
+    const policy = await this.policies.current();
+    const pending = (await this.policies.pendingClusters(policy.fingerprint))
+      .filter((cluster) => !this.inFlight.has(cluster.id))
+      .slice(0, free);
+    for (const cluster of pending) {
+      const task = this.locks
+        .withClusterLock(cluster.id, () => this.syncs.applyPolicy(cluster.id))
+        .then(() => undefined)
+        .catch((error: unknown) => {
+          this.logger.error(
+            { err: error, cluster: cluster.name },
+            'Applying vulnerability settings failed',
+          );
         })
         .finally(() => {
           this.inFlight.delete(cluster.id);

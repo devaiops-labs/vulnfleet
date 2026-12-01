@@ -17,7 +17,7 @@ import { SYSTEM_ACTOR } from '../../src/auth/principal.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { createTestCollector, type TestCollector } from '../helpers/collector.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
-import { createTestDatabase, sqlClient } from '../helpers/database.js';
+import { countEverySeverity, createTestDatabase, sqlClient } from '../helpers/database.js';
 import { FakeKubeApi } from '../helpers/fake-kube-api.js';
 import { FAKE_TOKEN, loadReport, NAMESPACED_FIXTURES } from '../helpers/fixtures.js';
 
@@ -63,6 +63,7 @@ describe('groups, members, grants, and the access they give', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
+    await countEverySeverity(database.url);
     await kube.start();
     collector = await createTestCollector(database.url);
     alpha = await collector.addCluster({ name: 'alpha', apiUrl: kube.url, token: FAKE_TOKEN });

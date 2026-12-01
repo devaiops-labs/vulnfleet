@@ -115,21 +115,21 @@ describe('sign-in', () => {
 });
 
 describe('signed-in shell', () => {
-  it('shows the user, the sign-out button and the admin Users link', async () => {
+  it('shows the user, the sign-out button and the System link', async () => {
     mockApi(dashboard);
     renderRoute('/');
     expect(await screen.findByTestId('current-user')).toHaveTextContent('Ada Admin');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'System' })).toBeInTheDocument();
   });
 
-  it('hides the Users link from non-admins', async () => {
+  it('hides the System link from non-admins', async () => {
     mockApi({ ...dashboard, '/api/v1/auth/me': { ...adminMe, isPlatformAdmin: false } });
     renderRoute('/');
     expect(await screen.findByTestId('current-user')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
   });
 });
 
@@ -174,7 +174,7 @@ describe('user administration', () => {
 
   it('lists local and single sign-on users with their status as text', async () => {
     mockApi({ '/api/v1/admin/users': users });
-    renderRoute('/admin/users');
+    renderRoute('/system/users');
     const bob = (await screen.findByText('Bob Viewer')).closest('tr');
     expect(bob).not.toBeNull();
     const row = within(bob as HTMLElement);

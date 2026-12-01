@@ -43,8 +43,8 @@ export function TopNamespaces({ namespaces }: { namespaces: Overview['topNamespa
   );
 }
 
-export function TopImages() {
-  const query = useTopImages();
+export function TopImages({ clusterId }: { clusterId?: string }) {
+  const query = useTopImages(5, clusterId);
   return (
     <Card>
       <CardHeader>
@@ -63,7 +63,7 @@ export function TopImages() {
                       <Link
                         className="truncate font-mono text-xs hover:underline"
                         title={image.reference}
-                        to={`/findings${toQueryString({ imageId: image.id })}`}
+                        to={`/findings${toQueryString({ imageId: image.id, clusterId })}`}
                       >
                         {image.reference}
                       </Link>

@@ -72,3 +72,17 @@ export function scopeAllows(scope: AccessScope, clusterId: string, namespace: st
     scope.namespaces.some((n) => n.clusterId === clusterId && n.namespace === namespace)
   );
 }
+
+/**
+ * The part of a scope inside one cluster: the same grants, limited to that cluster. Never
+ * widens the scope; a cluster outside it gives an empty scope.
+ */
+export function narrowToCluster(scope: AccessScope, clusterId: string): AccessScope {
+  if (scope.kind === 'all')
+    return { kind: 'restricted', wholeClusterIds: [clusterId], namespaces: [] };
+  return {
+    kind: 'restricted',
+    wholeClusterIds: scope.wholeClusterIds.filter((id) => id === clusterId),
+    namespaces: scope.namespaces.filter((n) => n.clusterId === clusterId),
+  };
+}

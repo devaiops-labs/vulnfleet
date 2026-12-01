@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { PolicyRepository } from '../settings/policy.repository.js';
 import { ClusterClientFactory } from './cluster-client.factory.js';
 import { ClusterLockService } from './cluster-lock.service.js';
 import { ClusterSyncService } from './cluster-sync.service.js';
@@ -9,6 +10,7 @@ import { SyncRepository } from './sync.repository.js';
 @Module({
   providers: [
     SyncRepository,
+    PolicyRepository,
     ClusterLockService,
     ClusterClientFactory,
     ClusterSyncService,

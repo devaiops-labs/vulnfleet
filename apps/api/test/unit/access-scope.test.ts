@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_SCOPE,
+  EMPTY_SCOPE,
+  narrowToCluster,
   scopeAllows,
   scopeFromGrants,
   visibleClusterIds,
@@ -76,5 +78,36 @@ describe('development grants header', () => {
     expect(parseDevGrants(`${A},not-a-uuid`)).toEqual([]);
     expect(parseDevGrants(`${A}/Bad_Namespace`)).toEqual([]);
     expect(parseDevGrants('')).toEqual([]);
+  });
+});
+
+describe('narrowToCluster', () => {
+  const A = '00000000-0000-4000-8000-00000000000a';
+  const B = '00000000-0000-4000-8000-00000000000b';
+
+  it('limits the whole fleet to one cluster', () => {
+    expect(narrowToCluster(ALL_SCOPE, A)).toEqual({
+      kind: 'restricted',
+      wholeClusterIds: [A],
+      namespaces: [],
+    });
+  });
+
+  it('keeps only the grants inside the cluster and never widens them', () => {
+    const scope = scopeFromGrants([
+      { clusterId: A, namespace: 'payments' },
+      { clusterId: B, namespace: null },
+    ]);
+    expect(narrowToCluster(scope, A)).toEqual({
+      kind: 'restricted',
+      wholeClusterIds: [],
+      namespaces: [{ clusterId: A, namespace: 'payments' }],
+    });
+    expect(narrowToCluster(scope, B)).toEqual({
+      kind: 'restricted',
+      wholeClusterIds: [B],
+      namespaces: [],
+    });
+    expect(narrowToCluster(EMPTY_SCOPE, A)).toEqual(EMPTY_SCOPE);
   });
 });

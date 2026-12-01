@@ -1,7 +1,8 @@
 import { useState, type SyntheticEvent } from 'react';
 import { namespaceLabel } from '@/lib/format';
-import { SEVERITIES, SEVERITY_COLOR, SEVERITY_LABEL } from '@/lib/severity';
+import { SEVERITY_COLOR, SEVERITY_LABEL, type Severity } from '@/lib/severity';
 import { cn } from '@/lib/utils';
+import { useCountedSeverities } from '@/features/settings/queries';
 import { useFilterOptions } from './queries';
 import { useListParams } from './use-list-params';
 
@@ -18,6 +19,8 @@ export function FilterBar({
 }) {
   const { params, update } = useListParams();
   const options = useFilterOptions();
+  // Only counted severities can match anything (docs/adr/0015).
+  const counted = useCountedSeverities();
   const [text, setText] = useState(params.q ?? '');
 
   const clusters = options.data?.clusters ?? [];
@@ -34,7 +37,7 @@ export function FilterBar({
     update({ q: text.trim() || undefined });
   };
 
-  const toggleSeverity = (severity: (typeof SEVERITIES)[number]) => {
+  const toggleSeverity = (severity: Severity) => {
     const selected = params.severity.includes(severity)
       ? params.severity.filter((s) => s !== severity)
       : [...params.severity, severity];
@@ -122,7 +125,7 @@ export function FilterBar({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Severity">
-        {SEVERITIES.map((severity) => {
+        {counted.map((severity) => {
           const pressed = params.severity.includes(severity);
           return (
             <button

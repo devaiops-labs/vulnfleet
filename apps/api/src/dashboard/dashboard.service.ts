@@ -21,6 +21,7 @@ import {
   type FindingListQuery,
   type ImageListQuery,
   type Overview,
+  type OverviewQuery,
   type Paginated,
   type ImageSummary,
   type Trend,
@@ -30,7 +31,7 @@ import {
   type VulnerabilitySummary,
   type VulnerabilityTotals,
 } from '@vulnfleet/shared';
-import type { AccessScope } from '../access/access-scope.js';
+import { narrowToCluster, type AccessScope } from '../access/access-scope.js';
 import { TtlCache } from '../common/ttl-cache.js';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
@@ -134,7 +135,17 @@ export class DashboardService {
     };
   }
 
-  async overview(scope: AccessScope, now = new Date()): Promise<Overview> {
+  async overview(
+    scope: AccessScope,
+    query: OverviewQuery = {},
+    now = new Date(),
+  ): Promise<Overview> {
+    if (query.clusterId) {
+      // One cluster: the same overview over the caller's grants inside that cluster.
+      const [cluster] = await this.repository.visibleClusters(scope, query.clusterId);
+      if (!cluster) throw new NotFoundException('Cluster not found');
+      scope = narrowToCluster(scope, query.clusterId);
+    }
     const [clusters, byCluster, uniqueByCluster, uniqueAll, counts, top] = await Promise.all([
       this.repository.visibleClusters(scope),
       this.repository.totalsByCluster(scope),
@@ -311,7 +322,15 @@ export class DashboardService {
     // Unique counts are the expensive part for partial scopes; points are daily and move
     // only when a cluster syncs, so a short cache is shared by users with the same scope.
     // The key is the effective scope, never the user: a changed grant is a different key.
-    const key = JSON.stringify([scope, query.clusterId ?? null, query.namespace ?? null, from]);
+    // Applying new vulnerability settings changes the counts: it is part of the key too.
+    const policy = await this.repository.appliedPolicyKey();
+    const key = JSON.stringify([
+      scope,
+      query.clusterId ?? null,
+      query.namespace ?? null,
+      from,
+      policy,
+    ]);
     const [rows, unique] = await Promise.all([
       this.repository.trendTotals(scope, query, from),
       this.trendUniqueCache.get(key, () => this.repository.trendUnique(scope, query, from)),

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type SyncStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isCounted, type VulnerabilityPolicy } from '../settings/vulnerability-policy.js';
 import type { CatalogEntry, NormalizedReport, ReportKey } from './trivy-report.js';
 
 /**
@@ -192,13 +193,30 @@ export class SyncRepository {
     }
   }
 
-  /** Writes one changed report and replaces its findings, atomically. */
+  /**
+   * Writes one changed report and replaces its findings, atomically. Findings are marked
+   * counted under the policy and the report counts include only those; superseded
+   * reports are resolved by applyPolicy() once the listing is complete.
+   */
   async writeReport(
     clusterId: string,
     runId: string,
     report: NormalizedReport,
     now: Date,
+    policy: Pick<VulnerabilityPolicy, 'severities' | 'suppressed'>,
   ): Promise<number> {
+    const findings = report.findings.map((finding) => ({
+      ...finding,
+      counted: isCounted(policy, finding),
+    }));
+    const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    let fixable = 0;
+    for (const finding of findings) {
+      if (!finding.counted) continue;
+      counts[finding.severity] += 1;
+      if (finding.hasFix) fixable += 1;
+    }
+    const counted = findings.filter((finding) => finding.counted).length;
     return this.prisma.$transaction(async (tx) => {
       const { registry, repository, tag, digest } = report.image;
       await tx.$executeRaw`
@@ -217,6 +235,8 @@ export class SyncRepository {
         contentHash: report.contentHash,
         resourceKind: report.resourceKind,
         resourceName: report.resourceName,
+        workloadKey: report.workloadKey,
+        superseded: false,
         resourceNamespace: report.resourceNamespace,
         containerName: report.containerName,
         imageId: image.id,
@@ -225,13 +245,13 @@ export class SyncRepository {
         osEosl: report.osEosl,
         scannerName: report.scannerName,
         scannerVersion: report.scannerVersion,
-        criticalCount: report.counts.CRITICAL,
-        highCount: report.counts.HIGH,
-        mediumCount: report.counts.MEDIUM,
-        lowCount: report.counts.LOW,
-        unknownCount: report.counts.UNKNOWN,
-        findingCount: report.findings.length,
-        fixableCount: report.fixableCount,
+        criticalCount: counts.CRITICAL,
+        highCount: counts.HIGH,
+        mediumCount: counts.MEDIUM,
+        lowCount: counts.LOW,
+        unknownCount: counts.UNKNOWN,
+        findingCount: counted,
+        fixableCount: fixable,
         reportUpdatedAt: report.reportUpdatedAt,
         lastSeenAt: now,
         lastSeenSyncRunId: runId,
@@ -253,9 +273,9 @@ export class SyncRepository {
       });
 
       await tx.finding.deleteMany({ where: { reportId: saved.id } });
-      if (report.findings.length > 0) {
+      if (findings.length > 0) {
         await tx.finding.createMany({
-          data: report.findings.map((finding) => ({
+          data: findings.map((finding) => ({
             ...finding,
             reportId: saved.id,
             clusterId,
@@ -278,7 +298,69 @@ export class SyncRepository {
     return result.count;
   }
 
-  /** Recomputes today's snapshot rows for the cluster from current data. */
+  /**
+   * Brings the cluster's stored data in line with the policy, in one transaction:
+   * 1. superseded reports: older revisions of a workload and container (docs/adr/0016);
+   * 2. findings.counted: counted severity, no active suppression, current report;
+   * 3. report counts, from counted findings only;
+   * 4. the fingerprint of the policy the data now reflects.
+   * Must run under the cluster lock. Returns the number of findings that changed.
+   */
+  async applyPolicy(clusterId: string, policy: VulnerabilityPolicy): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        UPDATE vulnerability_reports r SET superseded = s.superseded
+        FROM (
+          SELECT id, row_number() OVER (
+                   PARTITION BY namespace, "resourceKind", "workloadKey", "containerName"
+                   ORDER BY "reportUpdatedAt" DESC, "firstSeenAt" DESC, name DESC) > 1 AS superseded
+          FROM vulnerability_reports WHERE "clusterId" = ${clusterId}::uuid
+        ) s
+        WHERE r.id = s.id AND r.superseded <> s.superseded`;
+      const changed = await tx.$executeRaw`
+        UPDATE findings f SET counted = NOT f.counted
+        FROM vulnerability_reports r
+        WHERE r.id = f."reportId" AND f."clusterId" = ${clusterId}::uuid
+          AND f.counted <> (
+            f.severity = ANY(${policy.severities}::"Severity"[])
+            AND NOT r.superseded
+            AND upper(f."vulnerabilityId") <> ALL(${policy.suppressed}::text[]))`;
+      await tx.$executeRaw`
+        UPDATE vulnerability_reports r SET
+          "criticalCount" = c.critical, "highCount" = c.high, "mediumCount" = c.medium,
+          "lowCount" = c.low, "unknownCount" = c.unknown, "findingCount" = c.total,
+          "fixableCount" = c.fixable
+        FROM (
+          SELECT r2.id,
+                 COUNT(f.id) FILTER (WHERE f.severity = 'CRITICAL')::int AS critical,
+                 COUNT(f.id) FILTER (WHERE f.severity = 'HIGH')::int AS high,
+                 COUNT(f.id) FILTER (WHERE f.severity = 'MEDIUM')::int AS medium,
+                 COUNT(f.id) FILTER (WHERE f.severity = 'LOW')::int AS low,
+                 COUNT(f.id) FILTER (WHERE f.severity = 'UNKNOWN')::int AS unknown,
+                 COUNT(f.id)::int AS total,
+                 COUNT(f.id) FILTER (WHERE f."hasFix")::int AS fixable
+          FROM vulnerability_reports r2
+          LEFT JOIN findings f ON f."reportId" = r2.id AND f.counted
+          WHERE r2."clusterId" = ${clusterId}::uuid
+          GROUP BY r2.id
+        ) c
+        WHERE r.id = c.id
+          AND (r."criticalCount", r."highCount", r."mediumCount", r."lowCount", r."unknownCount",
+               r."findingCount", r."fixableCount")
+              IS DISTINCT FROM (c.critical, c.high, c.medium, c.low, c.unknown, c.total, c.fixable)`;
+      const reportCount = await tx.vulnerabilityReport.count({
+        where: { clusterId, superseded: false },
+      });
+      const findingCount = await tx.finding.count({ where: { clusterId, counted: true } });
+      await tx.cluster.update({
+        where: { id: clusterId },
+        data: { policyFingerprint: policy.fingerprint, reportCount, findingCount },
+      });
+      return changed;
+    }, SYNC_TRANSACTION_OPTIONS);
+  }
+
+  /** Recomputes today's snapshot rows for the cluster from current, counted data. */
   async refreshDailySnapshot(clusterId: string, day: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`
@@ -296,10 +378,10 @@ export class SyncRepository {
           -- COUNT(*) over DISTINCT pairs: hashes, where COUNT(DISTINCT) sorts per group.
           SELECT p.namespace, COUNT(*) AS unique_count
           FROM (SELECT DISTINCT namespace, "vulnerabilityId" FROM findings
-                WHERE "clusterId" = ${clusterId}::uuid) p
+                WHERE "clusterId" = ${clusterId}::uuid AND counted) p
           GROUP BY p.namespace
         ) u ON u.namespace = r.namespace
-        WHERE r."clusterId" = ${clusterId}::uuid
+        WHERE r."clusterId" = ${clusterId}::uuid AND NOT r.superseded
         GROUP BY r."clusterId", r.namespace`;
       await tx.$executeRaw`
         DELETE FROM daily_namespace_vulnerabilities
@@ -309,7 +391,7 @@ export class SyncRepository {
         INSERT INTO daily_namespace_vulnerabilities
           (date, "clusterId", namespace, "vulnerabilityId", severity, fixable)
         SELECT ${day}::date, "clusterId", namespace, "vulnerabilityId", MIN(severity), bool_or("hasFix")
-        FROM findings WHERE "clusterId" = ${clusterId}::uuid
+        FROM findings WHERE "clusterId" = ${clusterId}::uuid AND counted
         GROUP BY "clusterId", namespace, "vulnerabilityId"`;
       await tx.$executeRaw`
         INSERT INTO daily_cluster_stats (date, "clusterId", "uniqueVulnerabilities")
@@ -344,8 +426,9 @@ export class SyncRepository {
     const durationMs = outcome.finishedAt.getTime() - outcome.startedAt.getTime();
     const completed = outcome.status === 'SUCCESS' || outcome.status === 'PARTIAL';
     const [reportCount, findingCount] = await Promise.all([
-      this.prisma.vulnerabilityReport.count({ where: { clusterId } }),
-      this.prisma.finding.count({ where: { clusterId } }),
+      // What the dashboard shows: current reports and counted findings.
+      this.prisma.vulnerabilityReport.count({ where: { clusterId, superseded: false } }),
+      this.prisma.finding.count({ where: { clusterId, counted: true } }),
     ]);
     await this.prisma.$transaction([
       this.prisma.syncRun.update({

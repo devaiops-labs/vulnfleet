@@ -25,10 +25,12 @@ const listQuery = (params: ListParams, extra: Record<string, string | undefined>
     ...extra,
   });
 
-export function useOverview() {
+/** The whole fleet in scope, or one cluster with clusterId. */
+export function useOverview(clusterId?: string) {
   return useQuery({
-    queryKey: ['overview'],
-    queryFn: ({ signal }) => fetchJson('/api/v1/overview', overviewSchema, { signal }),
+    queryKey: ['overview', clusterId ?? null],
+    queryFn: ({ signal }) =>
+      fetchJson(`/api/v1/overview${toQueryString({ clusterId })}`, overviewSchema, { signal }),
   });
 }
 
@@ -84,12 +86,12 @@ export function useVulnerability(id: string) {
   });
 }
 
-export function useTopImages(limit = 5) {
+export function useTopImages(limit = 5, clusterId?: string) {
   return useQuery({
-    queryKey: ['images', 'top', limit],
+    queryKey: ['images', 'top', limit, clusterId ?? null],
     queryFn: ({ signal }) =>
       fetchJson(
-        `/api/v1/images${toQueryString({ pageSize: limit, sort: '-severity' })}`,
+        `/api/v1/images${toQueryString({ pageSize: limit, sort: '-severity', clusterId })}`,
         imageListSchema,
         {
           signal,

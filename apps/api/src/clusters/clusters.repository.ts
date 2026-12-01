@@ -45,6 +45,7 @@ export class ClustersRepository {
       | 'lastSyncDurationMs'
       | 'reportCount'
       | 'findingCount'
+      | 'policyFingerprint'
     > &
       EncryptedToken,
   ): Promise<ClusterRecord> {

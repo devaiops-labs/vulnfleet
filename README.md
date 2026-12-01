@@ -73,7 +73,9 @@ history, and shows each team only what belongs to them.
 
 - **Fleet overview**: totals, occurrences by severity, unique vulnerabilities, fixable
   findings, 7/30/90-day trends, most affected namespaces and images, and the freshness of
-  every cluster (stale when the last successful sync is older than three intervals).
+  every cluster (stale when the last successful sync is older than three intervals). A
+  **Cluster** picker narrows the whole overview to one cluster; the choice stays in the URL
+  (`/?clusterId=...`), so it can be bookmarked or shared.
 - **Drill-down** by cluster and namespace, including cluster-scoped reports (nodes, control plane).
 - **Findings**: every vulnerability occurrence with its package and ecosystem (from the
   package URL), installed and fixed versions, workload, image, and OS. Filter by cluster,
@@ -85,6 +87,14 @@ history, and shows each team only what belongs to them.
   Connect single sign-on with back-channel logout.
 - **Access control**: groups with grants on whole clusters or single namespaces. Totals,
   trends, and exports are always limited to the caller's scope.
+- **Latest scan only**: each workload counts once, from the operator's newest report. Reports
+  the operator keeps for older Deployment revisions are left out ([details](#which-reports-are-counted)).
+- **Severity levels**: choose which severities count across the portal (Critical and High by
+  default). Totals, lists, charts, and exports follow the setting.
+- **Suppressions**: leave an accepted or not applicable CVE out of every number until an
+  expiry date, with an optional reason. It is counted again when the date passes.
+- **System area** for platform admins: clusters, users, groups, audit log, and settings
+  (branding, severity levels, suppressions) behind one menu entry.
 - **Audit log** of every sign-in, change, and export.
 - **Branding**: product name, tagline, sign-in message, accent color, logos, and favicon,
   changed from the UI.
@@ -95,15 +105,17 @@ history, and shows each team only what belongs to them.
 
 All screenshots show fictional demo data.
 
-| Findings                                                                                              | Vulnerability detail                                                                                            |
-| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)             | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png) |
-| **Images**                                                                                            | **Cluster**                                                                                                     |
-| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                   | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                          |
-| **Group grants and members**                                                                          | **Audit log**                                                                                                   |
-| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)          | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                    |
-| **Dark theme**                                                                                        | **Sign-in**                                                                                                     |
-| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png) | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                              |
+| Findings                                                                                                               | Vulnerability detail                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)                              | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png)         |
+| **Images**                                                                                                             | **Cluster**                                                                                                             |
+| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                                    | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                                  |
+| **Group grants and members**                                                                                           | **Audit log**                                                                                                           |
+| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)                           | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                            |
+| **Severity levels**                                                                                                    | **Suppressions**                                                                                                        |
+| [![Severity levels](docs/images/screenshots/settings-severities.png)](docs/images/screenshots/settings-severities.png) | [![Suppressions](docs/images/screenshots/settings-suppressions.png)](docs/images/screenshots/settings-suppressions.png) |
+| **Dark theme**                                                                                                         | **Sign-in**                                                                                                             |
+| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                      |
 
 More in [`docs/images/screenshots`](docs/images/screenshots).
 
@@ -197,11 +209,11 @@ external, and the chart never creates a Secret.
 
    ```bash
    REGISTRY=registry.example.com/platform
-   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.1.0 .
-   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.1.0 .
-   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.1.0 .
+   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.2.0 .
+   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.2.0 .
+   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.2.0 .
    for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-     docker push $REGISTRY/$image:0.1.0      # note each digest for the values file
+     docker push $REGISTRY/$image:0.2.0      # note each digest for the values file
    done
    ```
 
@@ -221,12 +233,12 @@ external, and the chart never creates a Secret.
    ```yaml
    imageRegistry: registry.example.com/platform
    api:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
    web:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
    migrate:
-     image: { tag: 0.1.0, digest: sha256:... }
+     image: { tag: 0.2.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -257,6 +269,16 @@ Every value, single sign-on, ServiceMonitor, PrometheusRule, HPA, and PDB are do
 Each monitored cluster needs the [Trivy Operator](https://aquasecurity.github.io/trivy-operator/)
 and a read-only ServiceAccount for Vulnfleet. The collector must reach the cluster's API
 server over HTTPS.
+
+> **Quickest way:** in **System > Clusters > Register cluster**, click **Show setup commands**,
+> type the kube context (and a namespace, `vulnfleet-system` by default), and copy the
+> generated shell script (POSIX `sh`, so it runs with sh, bash, or zsh; paste it into a
+> terminal or save it and run `sh setup.sh`). It selects the context, creates the namespace if it does not exist,
+> applies the same objects as `vulnfleet-reader.yaml`, checks the permissions, and prints the
+> API server URL, CA certificate, and token to paste into the form. It writes nothing to disk.
+> The manual steps below do the same.
+>
+> [![Register a cluster with the setup commands](docs/images/screenshots/register-cluster.png)](docs/images/screenshots/register-cluster.png)
 
 ### 1. Apply the read-only RBAC
 
@@ -312,7 +334,7 @@ collector. Add the endpoint's CIDR to `networkPolicy.clusterApis.to`.
 
 ### 3. Register it in Vulnfleet
 
-As a platform admin, open **Clusters**, register the cluster with the URL, the CA certificate,
+As a platform admin, open **System > Clusters**, register the cluster with the URL, the CA certificate,
 and the token, then click **Test connection**. Or use the API (every state-changing request
 needs the header `X-Vulnfleet-CSRF: 1`):
 
@@ -330,19 +352,53 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 
 ## Users, groups, and permissions
 
-| Role                    | Sees                         | Can do                                                                   |
-| ----------------------- | ---------------------------- | ------------------------------------------------------------------------ |
-| **Platform admin**      | Every cluster and namespace  | Manage clusters, users, groups, grants, and branding; read the audit log |
-| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV     |
-| **User without groups** | Nothing                      | Sign in                                                                  |
+| Role                    | Sees                         | Can do                                                                             |
+| ----------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| **Platform admin**      | Every cluster and namespace  | Everything in **System**: clusters, users, groups, grants, audit log, and settings |
+| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV               |
+| **User without groups** | Nothing                      | Sign in                                                                            |
+
+Administration lives in **System** (main menu, platform admins only), with a side menu:
+Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions).
 
 1. **Users**: admins create local users with a temporary password that must be changed at
    first sign-in. Single sign-on users appear at their first sign-in.
 2. **Groups**: create a group and add **grants** (a whole cluster, including nodes and the
    control plane, or one namespace) and **members**.
-3. **Users > Access** shows a user's groups and their effective scope.
+3. **System > Users > Access** shows a user's groups and their effective scope.
 
 Access is the union of all of a user's groups and applies from the next request.
+
+### What is counted
+
+Two installation-wide settings, under **System > Settings**, decide what every user sees.
+They apply to totals, lists, rankings, charts, searches, and CSV exports alike:
+
+- **Severity levels**: the counted severities. Critical and High by default; Medium, Low,
+  and Unknown can be added. Findings of other severities are kept, just not shown, so
+  adding a level back brings them back at once.
+- **Suppressions**: a vulnerability id (CVE, GHSA, ...) with a required expiry date and an
+  optional description. While active, the vulnerability is left out everywhere, in every
+  cluster. After the expiry date it is counted again; expired suppressions stay listed and
+  can be renewed. Every change is in the audit log.
+
+The collector applies a change to the stored data within one tick (15 seconds by default),
+without contacting the clusters; the Severity levels page shows when that is done. Trend
+points of earlier days keep the counts recorded that day.
+
+### Which reports are counted
+
+The Trivy Operator writes one report per workload revision and container. After a
+Deployment rollout it scans the new ReplicaSet, but the report of the previous ReplicaSet
+stays until its TTL expires (`scannerReportTTL`, 24 hours by default) or the ReplicaSet is
+deleted (Kubernetes keeps 10 old ReplicaSets per Deployment). Counting all of them would show
+vulnerabilities that are no longer deployed, more than once.
+
+Vulnfleet counts only the newest report (by the operator's `updateTimestamp`) of each
+workload and container: ReplicaSets of the same Deployment, and Jobs of the same CronJob,
+are recognized by their generated name suffix. Older reports are kept but left out. A
+vulnerability listed twice in the same report, with the same package, version, and
+location, counts once. Details in [ADR 0016](docs/adr/0016-latest-report-per-workload.md).
 
 **The first admin** comes from the CLI (`node dist/cli.js users create --username admin --admin`
 in the api container) or, with single sign-on, from `BOOTSTRAP_ADMIN_SUBS` (OIDC `sub` values
@@ -398,13 +454,13 @@ The web container reads `VULNFLEET_API_UPSTREAM` (api `host:port`),
 The api (port 3000) and the collector (port 3001) serve Prometheus metrics at `/metrics`. The
 web never proxies `/metrics`. Labels never carry ids, tokens, or URLs.
 
-| Metric                                                                          | Description                                 |
-| ------------------------------------------------------------------------------- | ------------------------------------------- |
-| `vulnfleet_http_requests_total`, `vulnfleet_http_request_duration_seconds`      | HTTP requests by route template and status  |
-| `vulnfleet_sync_runs_total`, `vulnfleet_sync_duration_seconds`                  | Sync runs by outcome, and their duration    |
-| `vulnfleet_sync_invalid_reports_total`                                          | Reports skipped because they were malformed |
-| `vulnfleet_cluster_up`, `vulnfleet_cluster_last_success_timestamp_seconds`      | Per-cluster health and freshness            |
-| `vulnfleet_cluster_reports`, `vulnfleet_cluster_findings`, `vulnfleet_clusters` | Per-cluster and fleet size                  |
+| Metric                                                                          | Description                                                    |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `vulnfleet_http_requests_total`, `vulnfleet_http_request_duration_seconds`      | HTTP requests by route template and status                     |
+| `vulnfleet_sync_runs_total`, `vulnfleet_sync_duration_seconds`                  | Sync runs by outcome, and their duration                       |
+| `vulnfleet_sync_invalid_reports_total`                                          | Reports skipped because they were malformed                    |
+| `vulnfleet_cluster_up`, `vulnfleet_cluster_last_success_timestamp_seconds`      | Per-cluster health and freshness                               |
+| `vulnfleet_cluster_reports`, `vulnfleet_cluster_findings`, `vulnfleet_clusters` | Per-cluster and fleet size (current reports, counted findings) |
 
 The chart can create a ServiceMonitor and alert rules.
 
@@ -459,8 +515,12 @@ layout, conventions, and the definition of done are in [CONTRIBUTING.md](CONTRIB
 
 ## Roadmap
 
-Done in 0.1.0 ([changelog](CHANGELOG.md)): collection, dashboards, sign-in, groups and
-grants, audit, branding, Helm chart, metrics, and security and load tests.
+Done ([changelog](CHANGELOG.md)):
+
+- 0.1.0: collection, dashboards, sign-in, groups and grants, audit, branding, Helm chart,
+  metrics, and security and load tests.
+- 0.2.0: System area, counted severity levels, CVE suppressions with expiry, and only the
+  latest scan of each workload.
 
 Planned or under consideration (contributions welcome):
 
@@ -468,7 +528,7 @@ Planned or under consideration (contributions welcome):
 - Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings
 - Group sync from OIDC claims
-- Exceptions and risk acceptance with expiry
+- Suppressions scoped to a cluster, namespace, image, or package
 - Read-only API tokens for automation
 - Faster search on very large fleets (`pg_trgm` index, summary tables)
 
@@ -506,6 +566,16 @@ the API server must be reachable from where Vulnfleet runs.
 Each cluster is synced on its own interval (15 minutes by default, from 1 minute to 24 hours),
 and admins can request a sync at any time. A cluster is shown as stale when its last
 successful sync is older than three intervals.
+
+</details>
+
+<details>
+<summary><strong>Why do I see fewer vulnerabilities than the Trivy Operator reports?</strong></summary>
+
+Three reasons, all on purpose: only the counted severity levels are shown (Critical and High
+by default, see **System > Settings > Severity levels**), suppressed vulnerabilities are left
+out until their expiry date, and only the newest report of each workload counts (older
+Deployment revisions are not deployed anymore). See [What is counted](#what-is-counted).
 
 </details>
 

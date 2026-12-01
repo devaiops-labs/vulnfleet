@@ -2,7 +2,8 @@ import type { Trend } from '@vulnfleet/shared';
 import { useState } from 'react';
 import { QueryState } from '@/components/dashboard/query-state';
 import { TrendChart, type TrendSeries } from '@/components/dashboard/trend-chart';
-import { SEVERITIES, SEVERITY_COLOR, SEVERITY_LABEL } from '@/lib/severity';
+import { useCountedSeverities } from '@/features/settings/queries';
+import { SEVERITY_COLOR, SEVERITY_LABEL } from '@/lib/severity';
 import { cn } from '@/lib/utils';
 import { useTrend } from './queries';
 
@@ -33,6 +34,7 @@ export function SeverityTrend({
   namespace?: string;
 }) {
   const [days, setDays] = useState<(typeof RANGES)[number]>(30);
+  const counted = useCountedSeverities();
   const query = useTrend({
     days,
     ...(clusterId ? { clusterId } : {}),
@@ -68,7 +70,7 @@ export function SeverityTrend({
               </p>
             );
           }
-          const severitySeries: TrendSeries[] = SEVERITIES.map((severity) => ({
+          const severitySeries: TrendSeries[] = counted.map((severity) => ({
             key: severity,
             label: SEVERITY_LABEL[severity],
             color: SEVERITY_COLOR[severity],
