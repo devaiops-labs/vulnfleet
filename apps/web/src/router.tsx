@@ -121,6 +121,12 @@ export const routes: RouteObject[] = [
                     .SettingsSuppressionsPage,
                 }),
               },
+              {
+                path: 'sso',
+                lazy: async () => ({
+                  Component: (await import('@/routes/settings-sso-page')).SettingsSsoPage,
+                }),
+              },
             ],
           },
         ],

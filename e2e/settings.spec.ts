@@ -12,7 +12,8 @@ async function signInAsAlice(page: Page) {
 }
 
 /**
- * Vulnerability settings against the compose environment, as alice (platform admin):
+ * Vulnerability settings against the compose environment, as alice (promoted to platform
+ * admin by e2e/global-setup.ts):
  * severity levels and suppressions are saved, listed, audited, and described on the
  * overview. Their effect on the numbers is covered by the api integration tests.
  */

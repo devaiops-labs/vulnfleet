@@ -138,7 +138,7 @@ describe('loadEnv', () => {
       expect(() => loadEnv({ ...base, NODE_ENV: 'production' })).toThrow(/PUBLIC_URL/);
     });
 
-    it('refuses insecure cookies in production and no sign-in method at all', () => {
+    it('refuses insecure cookies in production', () => {
       expect(() =>
         loadEnv({
           ...base,
@@ -147,15 +147,15 @@ describe('loadEnv', () => {
           SESSION_COOKIE_SECURE: 'false',
         }),
       ).toThrow(/SESSION_COOKIE_SECURE=false is not allowed/);
-      expect(() => loadEnv({ ...base, LOCAL_LOGIN_ENABLED: 'false' })).toThrow(
-        /At least one of LOCAL_LOGIN_ENABLED and OIDC_ENABLED/,
-      );
     });
 
-    it('parses BOOTSTRAP_ADMIN_SUBS as a list', () => {
-      expect(
-        loadEnv({ ...base, BOOTSTRAP_ADMIN_SUBS: ' a-1 , ,b-2' }).BOOTSTRAP_ADMIN_SUBS,
-      ).toEqual(['a-1', 'b-2']);
+    it('accepts LOCAL_LOGIN_ENABLED=false alone: local accounts work until SSO is enabled', () => {
+      expect(loadEnv({ ...base, LOCAL_LOGIN_ENABLED: 'false' }).LOCAL_LOGIN_ENABLED).toBe(false);
+    });
+
+    it('keeps BOOTSTRAP_ADMIN_SUBS only to warn that it is ignored', () => {
+      expect(loadEnv({ ...base, BOOTSTRAP_ADMIN_SUBS: ' a-1 ' }).BOOTSTRAP_ADMIN_SUBS).toBe('a-1');
+      expect(loadEnv({ ...base, BOOTSTRAP_ADMIN_SUBS: ' ' }).BOOTSTRAP_ADMIN_SUBS).toBeUndefined();
     });
   });
 });

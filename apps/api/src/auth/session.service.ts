@@ -4,6 +4,7 @@ import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import type { EncryptedSecret } from '../crypto/token-cipher.js';
 import type { AuthProvider, Session } from '../generated/prisma/client.js';
+import { SsoSettingsService } from '../sso/sso-settings.service.js';
 import type { Principal } from './principal.js';
 import { SessionsRepository } from './sessions.repository.js';
 import { hashToken, newOpaqueToken, readCookie } from './tokens.js';
@@ -33,6 +34,7 @@ export class SessionService {
   constructor(
     @Inject(ENV) private readonly env: Env,
     @Inject(SessionsRepository) private readonly sessions: SessionsRepository,
+    @Inject(SsoSettingsService) private readonly sso: SsoSettingsService,
   ) {}
 
   /** Session id and cookie value, before the row exists (OIDC binds the id_token to it). */
@@ -76,8 +78,9 @@ export class SessionService {
       session.expiresAt.getTime() <= now ||
       now - session.lastSeenAt.getTime() > idleLimit ||
       session.user.disabled ||
-      (session.provider === 'OIDC' && !this.env.OIDC_ENABLED) ||
-      (session.provider === 'LOCAL' && !this.env.LOCAL_LOGIN_ENABLED)
+      // Single sign-on sessions are deleted when the provider is turned off or changed
+      // (SsoSettingsService). Local ones end once local sign-in is no longer allowed.
+      (session.provider === 'LOCAL' && !(await this.sso.localLoginAllowed()))
     ) {
       await this.sessions.delete(id);
       return null;

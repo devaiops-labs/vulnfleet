@@ -15,8 +15,7 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
    kubectl create namespace vulnfleet
    kubectl -n vulnfleet create secret generic vulnfleet \
      --from-literal=DATABASE_URL='postgresql://vulnfleet:<password>@db.example.com:5432/vulnfleet?sslmode=verify-full' \
-     --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)" \
-     --from-literal=OIDC_CLIENT_SECRET='<only with OIDC>'
+     --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)"
    ```
 
 3. Write a values file. The smallest one that works:
@@ -24,12 +23,12 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
    ```yaml
    imageRegistry: ghcr.io/devaiops-labs # or your registry
    api:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
    web:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of the Ingress controller
    migrate:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -69,7 +68,7 @@ Upgrades run the migration Job first (`pre-upgrade` hook); pods roll only if it 
 | `config.publicUrl`                                                                                                           | required                                                      | Browser-facing `https://` origin                                                                                         |
 | `config.*`                                                                                                                   | see `values.yaml`                                             | Log level, API docs, local sign-in, sessions, lockout, pool size, metrics, export limit, sync and retention settings     |
 | `config.extraEnv`, `config.extraEnvFrom`                                                                                     | `[]`                                                          | More environment for api and collector. Cannot override `AUTH_MODE`, `NODE_ENV`, secure cookies, or secrets.             |
-| `oidc.enabled`, `issuerUrl`, `clientId`, `displayName`, `scopes`, `bootstrapAdminSubs`                                       | `false`, ...                                                  | Single sign-on (https issuer only)                                                                                       |
+| `oidc.enabled`, `issuerUrl`, `clientId`, `displayName`, `scopes`                                                             | `false`, ...                                                  | **Deprecated.** Imported once into System > Settings > Single sign on on upgrade from 0.2; configure it there.           |
 | `api.replicas`, `api.autoscaling.*`                                                                                          | `2`, off                                                      | Replicas or CPU-based HPA                                                                                                |
 | `collector.replicas`                                                                                                         | `1`                                                           | More are safe (one lock per cluster)                                                                                     |
 | `web.replicas`                                                                                                               | `2`                                                           |                                                                                                                          |
@@ -85,7 +84,7 @@ Upgrades run the migration Job first (`pre-upgrade` hook); pods roll only if it 
 | `networkPolicy.enabled`                                                                                                      | `true`                                                        | Deny by default, then the rules below                                                                                    |
 | `networkPolicy.ingressController`, `.prometheus`                                                                             | namespaces `ingress-nginx`, `monitoring`                      | `namespaceSelector` and `podSelector` allowed to reach web, and to scrape metrics                                        |
 | `networkPolicy.dns`                                                                                                          | kube-dns in `kube-system`                                     | DNS for every pod                                                                                                        |
-| `networkPolicy.database`, `.oidc`, `.clusterApis`                                                                            | `to: []`                                                      | Destinations (NetworkPolicy peers) and `ports`. Empty: nothing allowed.                                                  |
+| `networkPolicy.database`, `.oidc`, `.clusterApis`                                                                            | `to: []`                                                      | Destinations (NetworkPolicy peers) and `ports`. Empty: nothing allowed. `.oidc` is your identity provider (Keycloak).    |
 | `serviceMonitor.*`                                                                                                           | off                                                           | Prometheus Operator scrape of api and collector `/metrics`                                                               |
 | `prometheusRule.*`                                                                                                           | off                                                           | Alerts: sync failing, stale cluster, API 5xx, collector down (`staleSyncSeconds`)                                        |
 

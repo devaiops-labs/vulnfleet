@@ -55,7 +55,7 @@
       "email": "alice@example.com",
       "emailVerified": true,
       "firstName": "Alice",
-      "lastName": "Admin",
+      "lastName": "Example",
       "enabled": true,
       "credentials": [
         {

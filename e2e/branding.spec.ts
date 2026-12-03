@@ -3,7 +3,8 @@ import { logoPng } from './images.js';
 import { openSystem } from './system.js';
 
 /**
- * Branding against the compose environment, as alice (platform admin through Keycloak).
+ * Branding against the compose environment, as alice (Keycloak user promoted to platform
+ * admin by e2e/global-setup.ts).
  * Changes the installation's branding, so the file runs serially and resets at the end.
  */
 const CSRF = { 'X-Vulnfleet-CSRF': '1' };

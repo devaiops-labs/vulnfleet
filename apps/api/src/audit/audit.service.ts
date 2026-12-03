@@ -32,7 +32,10 @@ export type AuditAction =
   | 'settings.updated'
   | 'suppression.created'
   | 'suppression.updated'
-  | 'suppression.deleted';
+  | 'suppression.deleted'
+  | 'sso.imported'
+  | 'sso.updated'
+  | 'sso.deleted';
 
 /** Keys that must never be written to the audit log, at any depth. */
 const FORBIDDEN_KEYS = /token|secret|password|ciphertext|authorization|cookie/i;

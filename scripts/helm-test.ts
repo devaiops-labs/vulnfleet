@@ -228,10 +228,21 @@ function checkMinimal(manifests: Manifest[]): void {
       ['Ingress', 'ServiceMonitor', 'PrometheusRule', 'HorizontalPodAutoscaler'].includes(m.kind),
     ),
   );
-  // No OIDC: the api has egress to the database only.
+  // No identity provider listed: the api has egress to the database only.
   const apiEgress = byName.get('vf-vulnfleet-api')?.['egress'] as Json[];
   assert.equal(apiEgress.length, 1);
   pass('minimal: optional resources off, api egress limited to the database');
+
+  // Single sign-on is configured in the portal (0.3): listing the identity provider is
+  // enough, without the deprecated oidc.* values.
+  const withIdp = policies(
+    render('minimal-values.yaml', [
+      '--set',
+      'networkPolicy.oidc.to[0].ipBlock.cidr=203.0.113.10/32',
+    ]),
+  );
+  assert.equal((withIdp.get('vf-vulnfleet-api')?.['egress'] as Json[]).length, 2);
+  pass('minimal: networkPolicy.oidc opens the api to the identity provider');
 
   const withoutDestinations = render('minimal-values.yaml', [
     '--set',
@@ -256,7 +267,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.2.1@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.3.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');

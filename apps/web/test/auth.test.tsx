@@ -36,7 +36,7 @@ describe('sign-in', () => {
       '/api/v1/auth/config': {
         mode: 'session',
         localLogin: true,
-        oidc: { displayName: 'Keycloak' },
+        oidc: { buttonLabel: 'Sign in with Keycloak', autoRedirect: false },
       },
     });
     renderRoute('/login?returnTo=%2Fimages');
@@ -47,7 +47,11 @@ describe('sign-in', () => {
   it('ignores an absolute returnTo', async () => {
     mockApi({
       '/api/v1/auth/me': unauthorized,
-      '/api/v1/auth/config': { mode: 'session', localLogin: false, oidc: { displayName: 'SSO' } },
+      '/api/v1/auth/config': {
+        mode: 'session',
+        localLogin: false,
+        oidc: { buttonLabel: 'Sign in with SSO', autoRedirect: false },
+      },
     });
     renderRoute('/login?returnTo=https%3A%2F%2Fevil.example');
     const link = await screen.findByRole('link', { name: 'Sign in with SSO' });

@@ -1,20 +1,26 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import * as client from 'openid-client';
 import { AuditService } from '../audit/audit.service.js';
 import { ENV } from '../config/config.module.js';
-import { isAllowedIssuer, type Env } from '../config/env.js';
+import type { Env } from '../config/env.js';
 import { TokenCipherService } from '../crypto/token-cipher.js';
 import type { Session } from '../generated/prisma/client.js';
+import { discoverProvider, describeError } from '../sso/sso-probe.js';
+import {
+  OIDC_CALLBACK_PATH,
+  SsoSettingsService,
+  type ActiveSso,
+} from '../sso/sso-settings.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { OidcFlowsRepository } from './oidc-flows.repository.js';
 import { ANONYMOUS_ACTOR } from './principal.js';
 import { SessionService } from './session.service.js';
 import { hashToken, newOpaqueToken, readCookie } from './tokens.js';
 
-export const OIDC_CALLBACK_PATH = '/api/v1/auth/oidc/callback';
+export { OIDC_CALLBACK_PATH };
 const FLOW_COOKIE = 'vulnfleet_oidc_flow';
 const FLOW_COOKIE_PATH = '/api/v1/auth/oidc';
 const FLOW_TTL_MS = 10 * 60_000;
@@ -48,8 +54,9 @@ function claimString(value: unknown, max = 255): string | null {
 @Injectable()
 export class OidcService {
   private readonly logger = new Logger(OidcService.name);
-  private configuration: Promise<client.Configuration> | undefined;
-  private jwks: ReturnType<typeof createRemoteJWKSet> | undefined;
+  /** Discovery result of the current provider, keyed by issuer, client, and secret. */
+  private discovered: { key: string; configuration: Promise<client.Configuration> } | undefined;
+  private jwks: { uri: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
   constructor(
     @Inject(ENV) private readonly env: Env,
@@ -58,15 +65,17 @@ export class OidcService {
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(TokenCipherService) private readonly cipher: TokenCipherService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SsoSettingsService) private readonly sso: SsoSettingsService,
   ) {}
 
-  get enabled(): boolean {
-    return this.env.OIDC_ENABLED;
+  /** True when a platform admin enabled single sign-on (read from the database). */
+  async enabled(): Promise<boolean> {
+    return (await this.sso.signInOptions()) !== null;
   }
 
   /** Redirects the browser to the identity provider. */
   async startLogin(returnTo: unknown, response: Response): Promise<void> {
-    const config = await this.config();
+    const { sso, config } = await this.provider();
     const flowToken = newOpaqueToken();
     const codeVerifier = client.randomPKCECodeVerifier();
     const state = client.randomState();
@@ -88,7 +97,7 @@ export class OidcService {
     });
     const url = client.buildAuthorizationUrl(config, {
       redirect_uri: this.redirectUri(),
-      scope: this.env.OIDC_SCOPES,
+      scope: sso.scopes,
       response_type: 'code',
       code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
       code_challenge_method: 'S256',
@@ -111,7 +120,7 @@ export class OidcService {
 
     let tokens: Awaited<ReturnType<typeof client.authorizationCodeGrant>>;
     try {
-      const config = await this.config();
+      const { config } = await this.provider();
       tokens = await client.authorizationCodeGrant(config, this.currentUrl(request), {
         pkceCodeVerifier: flow.codeVerifier,
         expectedState: flow.state,
@@ -146,7 +155,6 @@ export class OidcService {
       username,
       displayName: claimString(claims['name'], 100) ?? username,
       email: claimString(claims['email'], 254),
-      forceAdmin: this.env.BOOTSTRAP_ADMIN_SUBS.includes(subject),
     });
     const actor = { userId: user.id, label: user.username };
     if (user.disabled) {
@@ -185,12 +193,12 @@ export class OidcService {
 
   /** Identity provider logout page for an ended single sign-on session, if it has one. */
   async endSessionUrl(session: Session): Promise<string | null> {
-    if (!this.enabled || session.provider !== 'OIDC') return null;
+    if (session.provider !== 'OIDC') return null;
     try {
-      const config = await this.config();
+      const { sso, config } = await this.provider();
       if (!config.serverMetadata().end_session_endpoint) return null;
       const parameters: Record<string, string> = {
-        client_id: this.clientId(),
+        client_id: sso.clientId,
         post_logout_redirect_uri: `${this.publicUrl()}/login`,
       };
       if (
@@ -212,7 +220,7 @@ export class OidcService {
       return client.buildEndSessionUrl(config, parameters).href;
     } catch (error) {
       this.logger.warn(
-        { reason: error instanceof Error ? error.message : 'unknown' },
+        { reason: describeError(error) },
         'Could not build the identity provider logout URL',
       );
       return null;
@@ -227,13 +235,18 @@ export class OidcService {
     if (typeof logoutToken !== 'string' || logoutToken.length > 16_384) return false;
     let payload: JWTPayload;
     try {
-      const config = await this.config();
+      const { sso, config } = await this.provider();
       const metadata = config.serverMetadata();
       if (!metadata.jwks_uri) return false;
-      this.jwks ??= createRemoteJWKSet(new URL(metadata.jwks_uri));
-      ({ payload } = await jwtVerify(logoutToken, this.jwks, {
+      if (this.jwks?.uri !== metadata.jwks_uri) {
+        this.jwks = {
+          uri: metadata.jwks_uri,
+          keys: createRemoteJWKSet(new URL(metadata.jwks_uri)),
+        };
+      }
+      ({ payload } = await jwtVerify(logoutToken, this.jwks.keys, {
         issuer: metadata.issuer,
-        audience: this.clientId(),
+        audience: sso.clientId,
         maxTokenAge: '5m',
         requiredClaims: ['iat', 'jti'],
       }));
@@ -267,36 +280,28 @@ export class OidcService {
     });
   }
 
-  private config(): Promise<client.Configuration> {
-    if (!this.enabled) throw new NotFoundException('Single sign-on is not enabled');
-    this.configuration ??= this.discover().catch((error: unknown) => {
+  /**
+   * The enabled provider and its discovery document. Settings are read from the database
+   * on every call, so a change made on any api replica applies here at once; discovery is
+   * cached until the issuer, client, or secret changes.
+   */
+  private async provider(): Promise<{ sso: ActiveSso; config: client.Configuration }> {
+    const sso = await this.sso.active();
+    if (!sso) throw new NotFoundException('Single sign-on is not enabled');
+    const key = createHash('sha256')
+      .update(`${sso.issuerUrl}\n${sso.clientId}\n${sso.clientSecret}`)
+      .digest('hex');
+    let discovered = this.discovered;
+    if (discovered?.key !== key) {
+      const configuration = discoverProvider(sso);
+      discovered = { key, configuration };
+      this.discovered = discovered;
       // Do not cache a failure: the identity provider may simply be starting.
-      this.configuration = undefined;
-      throw error;
-    });
-    return this.configuration;
-  }
-
-  private async discover(): Promise<client.Configuration> {
-    const issuer = this.env.OIDC_ISSUER_URL;
-    const secret = this.env.OIDC_CLIENT_SECRET;
-    if (!issuer || !secret || !isAllowedIssuer(issuer)) {
-      throw new Error('OIDC is not configured');
+      configuration.catch(() => {
+        if (this.discovered?.configuration === configuration) this.discovered = undefined;
+      });
     }
-    const url = new URL(issuer);
-    return client.discovery(url, this.clientId(), undefined, client.ClientSecretBasic(secret), {
-      // Plain HTTP only for a loopback development issuer (validated at startup).
-      // TLS certificate verification is never disabled.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- localhost-only, see above
-      ...(url.protocol === 'http:' ? { execute: [client.allowInsecureRequests] } : {}),
-      timeout: 10,
-    });
-  }
-
-  private clientId(): string {
-    const id = this.env.OIDC_CLIENT_ID;
-    if (!id) throw new Error('OIDC_CLIENT_ID is not configured');
-    return id;
+    return { sso, config: await discovered.configuration };
   }
 
   private publicUrl(): string {

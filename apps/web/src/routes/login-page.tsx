@@ -1,6 +1,6 @@
 import { LogIn } from 'lucide-react';
-import { useState, type SyntheticEvent } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useState, type SyntheticEvent } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { PASSWORD_MAX_LENGTH } from '@vulnfleet/shared';
 import { BrandHeading, useBranding } from '@/features/branding/branding';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -20,6 +20,30 @@ function safeReturnTo(value: string | null): string {
   return value;
 }
 
+/**
+ * When single sign-on redirects automatically, the browser goes straight to the identity
+ * provider, unless the visitor asked for the local form (/login?local=1, the way in for
+ * local admins), sign-in just failed, or they just signed out.
+ */
+export function shouldRedirectToSso(
+  params: URLSearchParams,
+  oidc: { autoRedirect: boolean } | null | undefined,
+): boolean {
+  return (
+    oidc?.autoRedirect === true &&
+    params.get('local') !== '1' &&
+    !params.has('error') &&
+    !params.has('signedOut')
+  );
+}
+
+/** Full-page navigation, so tests can replace it. */
+export const browser = {
+  assign: (url: string) => {
+    window.location.assign(url);
+  },
+};
+
 export function LoginPage() {
   const [params] = useSearchParams();
   const returnTo = safeReturnTo(params.get('returnTo'));
@@ -30,6 +54,17 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const oidc = config.data?.mode === 'session' ? config.data.oidc : null;
+  const ssoHref = `/api/v1/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`;
+  const redirecting = !me.data && me.isError && shouldRedirectToSso(params, oidc);
+  // The local form is hidden while single sign-on redirects automatically; it comes back
+  // with /login?local=1 (the link below the button) for local admins.
+  const showLocalForm =
+    config.data?.localLogin === true && (!oidc?.autoRedirect || params.get('local') === '1');
+
+  useEffect(() => {
+    if (redirecting) browser.assign(ssoHref);
+  }, [redirecting, ssoHref]);
 
   if (me.data)
     return <Navigate to={me.data.mustChangePassword ? '/change-password' : returnTo} replace />;
@@ -87,20 +122,30 @@ export function LoginPage() {
             </p>
           )}
           {config.isError && <FormError message="The API could not be reached." />}
-          {config.data?.oidc && (
+          {redirecting && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Redirecting to single sign-on…
+            </p>
+          )}
+          {oidc && (
             // A full-page navigation: the API redirects to the identity provider.
-            <a
-              className={buttonVariants()}
-              href={`/api/v1/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`}
-            >
+            <a className={buttonVariants()} href={ssoHref}>
               <LogIn aria-hidden />
-              Sign in with {config.data.oidc.displayName}
+              <span className="[overflow-wrap:anywhere]">{oidc.buttonLabel}</span>
             </a>
           )}
-          {config.data?.oidc && config.data.localLogin && (
+          {oidc && showLocalForm && (
             <p className="text-center text-xs text-muted-foreground">or with a local account</p>
           )}
-          {config.data?.localLogin && (
+          {oidc?.autoRedirect && !showLocalForm && config.data?.localLogin && (
+            <Link
+              to={`/login?local=1&returnTo=${encodeURIComponent(returnTo)}`}
+              className="text-center text-xs text-muted-foreground underline-offset-4 hover:underline"
+            >
+              Sign in with a local account
+            </Link>
+          )}
+          {showLocalForm && config.data && (
             <form className="grid gap-3" onSubmit={submit} aria-label="Local account">
               <Field label="Username">
                 {(props) => (
@@ -136,7 +181,7 @@ export function LoginPage() {
               <FormError message={loginError} />
               <Button
                 type="submit"
-                variant={config.data.oidc ? 'outline' : 'default'}
+                variant={oidc ? 'outline' : 'default'}
                 disabled={login.isPending}
               >
                 {login.isPending ? 'Signing in…' : 'Sign in'}

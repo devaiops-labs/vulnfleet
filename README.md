@@ -83,8 +83,9 @@ history, and shows each team only what belongs to them.
 - **Vulnerabilities**: each CVE once, with where it occurs and every affected package version.
 - **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
 - **Shareable views**: filters live in the URL.
-- **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional OpenID
-  Connect single sign-on with back-channel logout.
+- **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional
+  Keycloak single sign-on (OpenID Connect) with back-channel logout, set up in the portal:
+  button text, automatic redirect, and a connection test before it goes live.
 - **Access control**: groups with grants on whole clusters or single namespaces. Totals,
   trends, and exports are always limited to the caller's scope.
 - **Latest scan only**: each workload counts once, from the operator's newest report. Reports
@@ -118,6 +119,8 @@ All screenshots show fictional demo data.
 | [![System: clusters](docs/images/screenshots/admin-clusters.png)](docs/images/screenshots/admin-clusters.png)          | [![System: users](docs/images/screenshots/admin-users.png)](docs/images/screenshots/admin-users.png)                    |
 | **Dark theme**                                                                                                         | **Sign-in**                                                                                                             |
 | [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                      |
+| **System: single sign on**                                                                                             | **Sign-in with Keycloak**                                                                                               |
+| [![Single sign on](docs/images/screenshots/settings-sso.png)](docs/images/screenshots/settings-sso.png)                | [![Sign-in with Keycloak](docs/images/screenshots/login-sso.png)](docs/images/screenshots/login-sso.png)                |
 
 More in [`docs/images/screenshots`](docs/images/screenshots).
 
@@ -189,15 +192,23 @@ standard input when piped), never from the command line:
 docker compose exec api node dist/cli.js users create --username admin --admin
 ```
 
-Sign in at http://localhost:8080 with that account, or with the Keycloak test users `alice`
-(platform admin) and `bob`, both with the password `vulnfleet-dev-only`.
+Sign in at http://localhost:8080 with that account. To try single sign-on with the development
+Keycloak, open **System > Settings > Single sign on** and enter:
+
+| Field         | Value                                             |
+| ------------- | ------------------------------------------------- |
+| Issuer URL    | `http://keycloak.localhost:8180/realms/vulnfleet` |
+| Client ID     | `vulnfleet`                                       |
+| Client secret | `vulnfleet-dev-only-client-secret`                |
+
+Its test users `alice` and `bob` (password `vulnfleet-dev-only`) start without any access, like
+every new user: add them to a group, or make one a platform admin, in **System > Users**.
 
 > [!WARNING]
 > Every credential in `docker-compose.yml`, `.env.example`, and `deploy/keycloak` is for local
 > development only. Ports are bound to `127.0.0.1`.
 
-Without Keycloak, set `OIDC_ENABLED=false` in `.env` before `docker compose up`; local accounts
-keep working. To see data, [register a cluster](#registering-a-cluster) that runs the Trivy
+Local accounts work without Keycloak; single sign-on stays off until you enable it. To see data, [register a cluster](#registering-a-cluster) that runs the Trivy
 Operator.
 
 ## Installing on Kubernetes with Helm
@@ -206,28 +217,28 @@ The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api,
 the migration Job, and NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is
 external, and the chart never creates a Secret.
 
-1. Pick the images. From 0.2.1, every release publishes them to the GitHub Container
+1. Pick the images. From 0.3.0, every release publishes all three to the GitHub Container
    Registry for `linux/amd64` and `linux/arm64`, scanned with Trivy and with build
    provenance:
 
    ```text
-   ghcr.io/devaiops-labs/vulnfleet-api:0.2.1
-   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.2.1
-   ghcr.io/devaiops-labs/vulnfleet-web:0.2.1
+   ghcr.io/devaiops-labs/vulnfleet-api:0.3.0
+   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.3.0
+   ghcr.io/devaiops-labs/vulnfleet-web:0.3.0
    ```
 
-   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.2.1`)
+   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.3.0`)
    for the values file, and check the provenance if you want
-   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.2.1 --owner devaiops-labs`).
+   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.3.0 --owner devaiops-labs`).
    To build your own instead:
 
    ```bash
    REGISTRY=registry.example.com/platform
-   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.2.1 .
-   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.2.1 .
-   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.2.1 .
+   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.3.0 .
+   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.3.0 .
+   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.3.0 .
    for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-     docker push $REGISTRY/$image:0.2.1      # note each digest for the values file
+     docker push $REGISTRY/$image:0.3.0      # note each digest for the values file
    done
    ```
 
@@ -239,7 +250,6 @@ external, and the chart never creates a Secret.
    kubectl -n vulnfleet create secret generic vulnfleet \
      --from-literal=DATABASE_URL='postgresql://vulnfleet:<password>@db.example.com:5432/vulnfleet?sslmode=verify-full' \
      --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)"
-   # with single sign-on, also: --from-literal=OIDC_CLIENT_SECRET='<secret>'
    ```
 
 3. Write a values file (the smallest one that works):
@@ -247,12 +257,12 @@ external, and the chart never creates a Secret.
    ```yaml
    imageRegistry: ghcr.io/devaiops-labs # or your registry
    api:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
    web:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
    migrate:
-     image: { tag: 0.2.1, digest: sha256:... }
+     image: { tag: 0.3.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -373,10 +383,12 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 | **User without groups** | Nothing                      | Sign in                                                                            |
 
 Administration lives in **System** (main menu, platform admins only), with a side menu:
-Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions).
+Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions, Single
+sign on).
 
 1. **Users**: admins create local users with a temporary password that must be changed at
-   first sign-in. Single sign-on users appear at their first sign-in.
+   first sign-in. Single sign-on users appear at their first sign-in. Every new user, local
+   or single sign-on, starts with no access: no cluster, no namespace, and no admin role.
 2. **Groups**: create a group and add **grants** (a whole cluster, including nodes and the
    control plane, or one namespace) and **members**.
 3. **System > Users > Access** shows a user's groups and their effective scope.
@@ -414,24 +426,46 @@ are recognized by their generated name suffix. Older reports are kept but left o
 vulnerability listed twice in the same report, with the same package, version, and
 location, counts once. Details in [ADR 0016](docs/adr/0016-latest-report-per-workload.md).
 
-**The first admin** comes from the CLI (`node dist/cli.js users create --username admin --admin`
-in the api container) or, with single sign-on, from `BOOTSTRAP_ADMIN_SUBS` (OIDC `sub` values
-that become platform admins at every sign-in).
+**The first admin** is a local account created with the CLI
+(`node dist/cli.js users create --username admin --admin` in the api container). Every other
+platform admin, local or single sign-on, is promoted explicitly in **System > Users**; signing
+in through Keycloak never grants a role.
 
-### Single sign-on (OpenID Connect)
+### Single sign-on (Keycloak)
 
-Set `OIDC_ENABLED=true`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and
-`PUBLIC_URL`, then register in your identity provider:
+A platform admin sets it up in **System > Settings > Single sign on**. The page lists the
+provider types this version supports (today **Keycloak (OpenID Connect)**) and the addresses
+to register in a confidential Keycloak client (Client authentication on, Standard flow only):
 
-| Setting                            | Value                                           |
-| ---------------------------------- | ----------------------------------------------- |
-| Redirect URI                       | `<PUBLIC_URL>/api/v1/auth/oidc/callback`        |
-| Post-logout redirect URI           | `<PUBLIC_URL>/login`                            |
-| Back-channel logout URL (optional) | `<api URL>/api/v1/auth/oidc/backchannel-logout` |
+| Keycloak client setting        | Value                                              |
+| ------------------------------ | -------------------------------------------------- |
+| Valid redirect URI             | `<PUBLIC_URL>/api/v1/auth/oidc/callback`           |
+| Valid post logout redirect URI | `<PUBLIC_URL>/login`                               |
+| Backchannel logout URL         | `<PUBLIC_URL>/api/v1/auth/oidc/backchannel-logout` |
 
-Any OpenID Connect provider works (Keycloak, Microsoft Entra ID, Okta, Authentik, and others).
-A private CA goes in `NODE_EXTRA_CA_CERTS`. The development realm in
-[`deploy/keycloak`](deploy/keycloak/realm-vulnfleet.json) is a working example.
+Keycloak calls the back-channel logout URL itself: if it cannot reach `PUBLIC_URL`, use the
+api's internal address instead. Then enter the issuer URL (`https://<keycloak>/realms/<realm>`), the client ID, and the client
+secret. **Test connection** reads the discovery document and checks the client ID and secret
+without saving; enabling single sign-on runs the same test and refuses settings that fail it.
+The client secret is encrypted with `TOKEN_ENCRYPTION_KEYS` and never shown again or returned
+by the API. `PUBLIC_URL` must be set, a private CA goes in `NODE_EXTRA_CA_CERTS`, and with the
+Helm chart the api needs `networkPolicy.oidc.to` to reach Keycloak.
+
+On the same page:
+
+- **Button text**: the label of the Keycloak button on the sign-in page.
+- **Hide the local sign-in form and redirect to Keycloak automatically**: people who open
+  Vulnfleet go straight to Keycloak. Local accounts keep working at `/login?local=1` (also
+  linked from the sign-in page), so keep at least one local platform admin. After a failed
+  single sign-on or a sign-out, the sign-in page waits instead of redirecting again.
+
+If Keycloak is unreachable or misconfigured, turn single sign-on off from the api container:
+`node dist/cli.js sso disable`. `LOCAL_LOGIN_ENABLED=false` turns local accounts off once
+single sign-on is enabled (they keep working until then, so the first admin can set it up).
+
+Upgrading from 0.2: the `OIDC_*` variables are imported into this page at the first start and
+ignored afterwards; `BOOTSTRAP_ADMIN_SUBS` is no longer read. See the
+[upgrade notes](CHANGELOG.md#030---2026-12-03).
 
 ## Configuration
 
@@ -444,10 +478,9 @@ and comments is in [`.env.example`](.env.example); the Helm chart maps them to v
 | `DATABASE_URL`                                    |                             | PostgreSQL 15+ connection string. **Required.**                                             |
 | `TOKEN_ENCRYPTION_KEYS`                           |                             | `version:base64key` pairs (32 random bytes each) that encrypt cluster tokens. **Required.** |
 | `TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION`             | `v1`                        | Key used for new tokens; keep old keys listed while rotating.                               |
-| `PUBLIC_URL`                                      |                             | Browser-facing origin. Required in production and with OIDC.                                |
+| `PUBLIC_URL`                                      |                             | Browser-facing origin. Required in production and for single sign-on.                       |
 | `AUTH_MODE`                                       | `session`                   | `session` for real sign-in. `dev` (every request is an admin) is refused in production.     |
-| `LOCAL_LOGIN_ENABLED`                             | `true`                      | Username and password sign-in.                                                              |
-| `OIDC_ENABLED`                                    | `false`                     | Single sign-on; see the `OIDC_*` variables and `BOOTSTRAP_ADMIN_SUBS`.                      |
+| `LOCAL_LOGIN_ENABLED`                             | `true`                      | Username and password sign-in; `false` turns it off once single sign-on is enabled.         |
 | `SESSION_IDLE_MINUTES` / `SESSION_ABSOLUTE_HOURS` | `30` / `12`                 | Session lifetime.                                                                           |
 | `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES`       | `5` / `15`                  | Local account lockout.                                                                      |
 | `SYNC_CONCURRENCY`                                | `4`                         | Clusters synced in parallel by one collector.                                               |
@@ -537,6 +570,10 @@ Done ([changelog](CHANGELOG.md)):
   latest scan of each workload.
 - 0.2.1: security release (container image updates for OpenSSL, BusyBox, and
   `cross-spawn`) and prebuilt multi-arch images on GHCR.
+- 0.3.0: Keycloak single sign-on configured in the portal (button text, automatic redirect,
+  connection test), new single sign-on users start without any role, and the arm64 build of
+  the api images is fixed, so all three images are published (0.2.1 published only the web
+  image).
 
 Planned or under consideration (contributions welcome):
 
@@ -623,7 +660,8 @@ for each cluster. Back up the key together with your database backups.
 <details>
 <summary><strong>Can I use it without Keycloak?</strong></summary>
 
-Yes. Local accounts work on their own, and any OpenID Connect provider can replace Keycloak.
+Yes. Local accounts work on their own, and single sign-on is off until a platform admin
+enables it. Keycloak is the provider type supported today; others may follow.
 
 </details>
 

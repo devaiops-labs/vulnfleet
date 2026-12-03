@@ -30,7 +30,15 @@ export type AuthProviderName = z.infer<typeof authProviderSchema>;
 export const authConfigSchema = z.object({
   mode: z.enum(['session', 'dev']),
   localLogin: z.boolean(),
-  oidc: z.object({ displayName: z.string() }).nullable(),
+  /** Single sign-on, when a platform admin enabled it (System > Settings > Single sign on). */
+  oidc: z
+    .object({
+      /** Full text of the sign-in button, e.g. "Sign in with Keycloak". */
+      buttonLabel: z.string(),
+      /** Skip the sign-in page: the browser goes straight to the provider. */
+      autoRedirect: z.boolean(),
+    })
+    .nullable(),
 });
 export type AuthConfigDto = z.infer<typeof authConfigSchema>;
 

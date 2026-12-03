@@ -65,7 +65,7 @@ spec:
       ports:
         - { port: 3000, protocol: TCP }
 ---
-# api: from web and Prometheus; to PostgreSQL and the OIDC issuer. Never to a cluster.
+# api: from web and Prometheus; to PostgreSQL and the identity provider. Never to a cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -88,7 +88,7 @@ spec:
             {{- toYaml $np.prometheus.podSelector | nindent 12 }}
       ports:
         - { port: 3000, protocol: TCP }
-  {{- if or $np.database.to (and .Values.oidc.enabled $np.oidc.to) }}
+  {{- if or $np.database.to $np.oidc.to }}
   egress:
     {{- with $np.database.to }}
     - to:
@@ -96,7 +96,7 @@ spec:
       ports:
         {{- toYaml $np.database.ports | nindent 8 }}
     {{- end }}
-    {{- if and .Values.oidc.enabled $np.oidc.to }}
+    {{- if $np.oidc.to }}
     - to:
         {{- toYaml $np.oidc.to | nindent 8 }}
       ports:

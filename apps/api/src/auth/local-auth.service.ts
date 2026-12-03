@@ -11,6 +11,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { ValidationFailedException } from '../common/zod-validation.js';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
+import { SsoSettingsService } from '../sso/sso-settings.service.js';
 import { UsersRepository } from '../users/users.repository.js';
 import { assertPasswordAllowed } from '../users/users.service.js';
 import { hashPassword, needsRehash, verifyDummy, verifyPassword } from './password-hasher.js';
@@ -32,10 +33,13 @@ export class LocalAuthService {
     @Inject(UsersRepository) private readonly users: UsersRepository,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SsoSettingsService) private readonly sso: SsoSettingsService,
   ) {}
 
   async login(input: LoginInput, request: Request, response: Response): Promise<void> {
-    if (!this.env.LOCAL_LOGIN_ENABLED) throw new ForbiddenException('Local sign-in is disabled');
+    if (!(await this.sso.localLoginAllowed())) {
+      throw new ForbiddenException('Local sign-in is disabled');
+    }
     const user = await this.users.findLocalByUsername(input.username);
     if (!user?.passwordHash) {
       await verifyDummy(input.password);

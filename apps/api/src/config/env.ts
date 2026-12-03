@@ -29,7 +29,7 @@ export const envSchema = z
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     HEALTH_DB_TIMEOUT_MS: z.coerce.number().int().min(100).max(30_000).default(2_000),
     /**
-     * "session": local accounts and, when OIDC_ENABLED, single sign-on. "dev": every request
+     * "session": local accounts and, when enabled in the portal, single sign-on. "dev": every request
      * is a platform admin (development only; refused in production).
      */
     AUTH_MODE: z
@@ -49,22 +49,21 @@ export const envSchema = z
     SESSION_COOKIE_SECURE: booleanFromString.default(true),
     LOGIN_MAX_FAILURES: z.coerce.number().int().min(1).max(100).default(5),
     LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),
+    /**
+     * Deprecated in 0.3.0: single sign-on is configured in System > Settings > Single sign
+     * on (docs/adr/0017). When set, the OIDC_* values are imported once at api startup.
+     */
     OIDC_ENABLED: booleanFromString.default(false),
     OIDC_ISSUER_URL: z.url({ protocol: /^https?$/ }).optional(),
     OIDC_CLIENT_ID: z.string().min(1).optional(),
     OIDC_CLIENT_SECRET: z.string().min(1).optional(),
     OIDC_DISPLAY_NAME: z.string().min(1).max(64).default('Single sign-on'),
     OIDC_SCOPES: z.string().min(1).default('openid profile email'),
-    /** Comma-separated OIDC "sub" values made platform admins at every sign-in. */
+    /** Removed in 0.3.0 and ignored (a warning is logged): promote users in System > Users. */
     BOOTSTRAP_ADMIN_SUBS: z
       .string()
-      .default('')
-      .transform((value) =>
-        value
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter((entry) => entry !== ''),
-      ),
+      .optional()
+      .transform((value) => (value?.trim() ? value.trim() : undefined)),
     API_DOCS_ENABLED: booleanFromString.default(true),
     /** Serve Prometheus metrics at /metrics (api and collector ports). */
     METRICS_ENABLED: booleanFromString.default(true),
@@ -147,13 +146,6 @@ export const envSchema = z
           code: 'custom',
           path: ['PUBLIC_URL'],
           message: 'Required in production and when OIDC_ENABLED=true',
-        });
-      }
-      if (!env.LOCAL_LOGIN_ENABLED && !env.OIDC_ENABLED) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['LOCAL_LOGIN_ENABLED'],
-          message: 'At least one of LOCAL_LOGIN_ENABLED and OIDC_ENABLED must be true',
         });
       }
     }

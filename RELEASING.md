@@ -20,8 +20,8 @@ images from it. Nothing is published from branches or pull requests.
 
    ```bash
    git switch main && git pull
-   git tag -a v0.2.1 -m "v0.2.1"
-   git push origin v0.2.1
+   git tag -a v0.3.0 -m "v0.3.0"
+   git push origin v0.3.0
    ```
 
 5. Follow the **Release images** run in Actions. Then create the GitHub release from the tag
@@ -34,7 +34,7 @@ images from it. Nothing is published from branches or pull requests.
 2. Builds the three images for `linux/amd64` and scans them with Trivy (HIGH and CRITICAL
    with a fix fail the run). If any scan fails, nothing is published.
 3. Builds `linux/amd64` and `linux/arm64`, pushes to `ghcr.io/<owner>/vulnfleet-api`,
-   `vulnfleet-api-migrate`, and `vulnfleet-web` with the tags `0.2.1`, `0.2`, and `latest`
+   `vulnfleet-api-migrate`, and `vulnfleet-web` with the tags `0.3.0`, `0.3`, and `latest`
    (`latest` is skipped for pre-releases such as `v0.3.0-rc.1`), with an SBOM and build
    provenance, and records a GitHub attestation for each image.
 

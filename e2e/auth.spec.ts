@@ -5,7 +5,8 @@ import { openSystem } from './system.js';
 /**
  * Real sign-in against the compose environment: the development Keycloak realm
  * (deploy/keycloak) for single sign-on, and a local account created from the Users screen.
- * alice is a platform admin through BOOTSTRAP_ADMIN_SUBS; bob is not.
+ * alice was promoted to platform admin by e2e/global-setup.ts; bob was not: single sign-on
+ * users start without any role.
  */
 const KEYCLOAK_PASSWORD = 'vulnfleet-dev-only';
 const SSO_BUTTON = 'Sign in with Keycloak (development)';
@@ -43,7 +44,7 @@ test.describe('authentication', () => {
 
   test('alice signs in with Keycloak and creates a local user', async ({ page }) => {
     await keycloakSignIn(page, 'alice');
-    await expect(page.getByTestId('current-user')).toContainText('Alice Admin');
+    await expect(page.getByTestId('current-user')).toContainText('Alice Example');
     await expect(page.getByTestId('current-user')).toContainText('Single sign-on');
     await openSystem(page, 'Users');
     await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();

@@ -4,9 +4,10 @@
 #   docker compose up --build
 # Web: http://localhost:8080   Keycloak: http://keycloak.localhost:8180
 # Credentials below are DEVELOPMENT ONLY.
-# Sign-in: local accounts (create the first admin with the CLI, see README) and
-# single sign-on with the development Keycloak (alice is a platform admin, bob is not).
-# Local accounts only: set OIDC_ENABLED=false in .env.
+# Sign-in: local accounts (create the first admin with the CLI, see README). Single sign-on
+# with the development Keycloak is configured in the portal, System > Settings > Single
+# sign on: issuer http://keycloak.localhost:8180/realms/vulnfleet, client "vulnfleet",
+# secret "vulnfleet-dev-only-client-secret". Its users alice and bob start without access.
 
 name: vulnfleet
 
@@ -26,15 +27,6 @@ x-backend-env: &backend-env
   # Browser-facing origin (web container). Secure cookies work on http://localhost in
   # Chromium-based browsers and Firefox.
   PUBLIC_URL: http://localhost:8080
-  OIDC_ENABLED: ${OIDC_ENABLED:-true}
-  # Same URL for the browser and the api container (network alias below), so the
-  # issuer in tokens matches. *.localhost resolves to loopback in browsers.
-  OIDC_ISSUER_URL: http://keycloak.localhost:8180/realms/vulnfleet
-  OIDC_CLIENT_ID: vulnfleet
-  OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-vulnfleet-dev-only-client-secret}
-  OIDC_DISPLAY_NAME: Keycloak (development)
-  # alice in deploy/keycloak/realm-vulnfleet.json.
-  BOOTSTRAP_ADMIN_SUBS: ${BOOTSTRAP_ADMIN_SUBS:-a11ce000-0000-4000-8000-000000000001}
   API_DOCS_ENABLED: 'true'
   # Required. Run "pnpm setup:env" once (creates .env with a random key), then
   # "docker compose up". Without it, api and collector exit with a clear message.

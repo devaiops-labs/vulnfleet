@@ -1,6 +1,7 @@
 # 0010. Local accounts, optional OpenID Connect, and server-side sessions
 
-- Status: accepted
+- Status: accepted; single sign-on configuration and the first admin amended by
+  [ADR 0017](0017-sso-settings-in-the-portal.md) (0.3.0)
 - Date: 2026-11-29
 
 ## Context

@@ -112,11 +112,11 @@ export class AuthGuard implements CanActivate {
       this.logger.warn('AUTH_MODE=dev: every request is treated as a platform admin');
       return;
     }
-    const methods = [
-      this.env.LOCAL_LOGIN_ENABLED ? 'local accounts' : null,
-      this.env.OIDC_ENABLED ? `single sign-on (${this.env.OIDC_ISSUER_URL ?? ''})` : null,
-    ].filter(Boolean);
-    this.logger.log(`Sign-in methods: ${methods.join(', ')}`);
+    this.logger.log(
+      this.env.LOCAL_LOGIN_ENABLED
+        ? 'Sign-in: local accounts, and single sign-on when enabled in System > Settings'
+        : 'Sign-in: single sign-on (local accounts only until it is enabled in System > Settings)',
+    );
     if (!this.env.SESSION_COOKIE_SECURE) {
       this.logger.warn('SESSION_COOKIE_SECURE=false: session cookies are sent over plain HTTP');
     }

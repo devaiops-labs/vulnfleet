@@ -46,6 +46,7 @@ import { LocalAuthService } from './local-auth.service.js';
 import { OidcService } from './oidc.service.js';
 import type { Principal } from './principal.js';
 import { SessionService } from './session.service.js';
+import { SsoSettingsService } from '../sso/sso-settings.service.js';
 
 const CSRF = { name: 'X-Vulnfleet-CSRF', description: 'Must be "1"', required: true };
 
@@ -58,19 +59,22 @@ export class AuthController {
     @Inject(OidcService) private readonly oidc: OidcService,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SsoSettingsService) private readonly sso: SsoSettingsService,
   ) {}
 
   @Public()
   @Get('config')
   @ApiOperation({ summary: 'Sign-in methods offered by this portal' })
   @ApiResponse({ status: 200, schema: openApiSchema(authConfigSchema) })
-  config(): AuthConfigDto {
-    const session = this.env.AUTH_MODE === 'session';
-    return {
-      mode: this.env.AUTH_MODE,
-      localLogin: session && this.env.LOCAL_LOGIN_ENABLED,
-      oidc: session && this.env.OIDC_ENABLED ? { displayName: this.env.OIDC_DISPLAY_NAME } : null,
-    };
+  async config(): Promise<AuthConfigDto> {
+    if (this.env.AUTH_MODE !== 'session') {
+      return { mode: this.env.AUTH_MODE, localLogin: false, oidc: null };
+    }
+    const [localLogin, oidc] = await Promise.all([
+      this.sso.localLoginAllowed(),
+      this.sso.signInOptions(),
+    ]);
+    return { mode: 'session', localLogin, oidc };
   }
 
   @Public()
@@ -103,7 +107,9 @@ export class AuthController {
   @Get('oidc/callback')
   @ApiExcludeEndpoint()
   async oidcCallback(@Req() request: Request, @Res() response: Response): Promise<void> {
-    if (this.env.AUTH_MODE !== 'session' || !this.oidc.enabled) throw new NotFoundException();
+    if (this.env.AUTH_MODE !== 'session' || !(await this.oidc.enabled())) {
+      throw new NotFoundException();
+    }
     await this.oidc.handleCallback(request, response);
   }
 
@@ -115,7 +121,9 @@ export class AuthController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ error?: string }> {
-    if (this.env.AUTH_MODE !== 'session' || !this.oidc.enabled) throw new NotFoundException();
+    if (this.env.AUTH_MODE !== 'session' || !(await this.oidc.enabled())) {
+      throw new NotFoundException();
+    }
     response.setHeader('Cache-Control', 'no-store');
     const token =
       typeof body === 'object' && body !== null

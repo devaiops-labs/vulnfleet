@@ -7,6 +7,99 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+Single sign-on moves from environment variables to the portal, and signing in through
+Keycloak no longer makes anyone a platform admin. Read the upgrade notes below. This release
+also fixes the release pipeline: only `vulnfleet-web` was published to GHCR for 0.2.1, and
+0.3.0 is the first release with all three images.
+
+### Added
+
+- **System > Settings > Single sign on**: platform admins configure single sign-on in the
+  portal. The page lists the provider types this version supports (today **Keycloak
+  (OpenID Connect)**), the addresses to register in the Keycloak client, and the issuer URL,
+  client ID, client secret, and scopes.
+  - **Test connection** checks the discovery document and the client ID and secret without
+    saving. Enabling single sign-on runs the same test and refuses settings that fail it.
+  - **Button text** of the Keycloak button on the sign-in page.
+  - **Hide the local sign-in form and redirect to Keycloak automatically.** Local accounts
+    still sign in at `/login?local=1`, linked from the sign-in page; the page does not
+    redirect again after a failed single sign-on or a sign-out.
+  - The client secret is encrypted with `TOKEN_ENCRYPTION_KEYS` and write-only: never shown
+    again, returned by the API, logged, or audited.
+  - Changes apply to every api replica at once, without a restart, and are audited
+    (`sso.updated`, `sso.deleted`, `sso.imported`).
+- API: `GET|PUT|DELETE /api/v1/admin/settings/sso` and `POST /api/v1/admin/settings/sso/test`
+  (platform admins).
+- CLI: `node dist/cli.js sso disable` turns single sign-on and its redirect off, for when
+  the identity provider is unreachable or misconfigured.
+- [ADR 0017](docs/adr/0017-sso-settings-in-the-portal.md).
+
+### Changed
+
+- `GET /api/v1/auth/config` returns `oidc: { buttonLabel, autoRedirect }` instead of
+  `oidc: { displayName }`.
+- Turning single sign-on off, removing it, or changing its issuer or client ends the single
+  sign-on sessions.
+- `LOCAL_LOGIN_ENABLED=false` turns local accounts off only once single sign-on is enabled;
+  the api no longer refuses to start without a sign-in method.
+- Helm: the api's egress to the identity provider is opened by `networkPolicy.oidc.to`
+  alone, without `oidc.enabled`.
+- `docker compose` no longer configures the development Keycloak through variables: set it
+  up in the portal (values in the README). Its users `alice` and `bob` start without access.
+
+### Deprecated
+
+- `OIDC_ENABLED`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`,
+  `OIDC_DISPLAY_NAME`, `OIDC_SCOPES`, and the Helm chart's `oidc.*` values: only read to
+  import the 0.2 configuration once. They will be removed in a later release.
+
+### Removed
+
+- `BOOTSTRAP_ADMIN_SUBS` (and the chart's `oidc.bootstrapAdminSubs`): ignored, with a
+  warning in the api log.
+
+### Fixed
+
+- **Release pipeline: arm64 images of api and migrate.** The `linux/arm64` build of
+  `vulnfleet-api` and `vulnfleet-api-migrate` failed in the release workflow, so 0.2.1 was
+  published to GHCR with `vulnfleet-web` only. Under QEMU emulation (arm64 built on an
+  amd64 runner), `prisma generate` failed with "Expected double-quoted property name in
+  JSON ... [Context: getDmmf]": the Prisma CLI's WebAssembly schema engine returns corrupted
+  JSON when emulated. The api Dockerfile now compiles the code (`prisma generate` and `tsc`)
+  in a stage that always runs on the build host's own platform; the output is plain
+  JavaScript, identical for every platform. Dependencies are still installed for the target
+  platform, and the amd64 image contents are unchanged.
+
+### Security
+
+- **New users have no access, whatever the sign-in method.** Up to 0.2.1,
+  `BOOTSTRAP_ADMIN_SUBS` made single sign-on users platform admins at every sign-in, and
+  `docker-compose.yml` set it by default to the development realm's `alice`: signing in
+  through Keycloak gave admin rights, and every cluster, without any grant. Now a single
+  sign-on user is created without any role or grant, signing in again only refreshes the
+  name and email, and platform admins are the first local admin (CLI) and users promoted
+  explicitly in System > Users.
+- Issuer URLs pointing to link-local or cloud metadata addresses are refused.
+
+### Upgrade notes
+
+1. Run the migration as usual (Helm runs it in its Job; with compose, `migrate` runs on
+   `docker compose up`). It creates `sso_settings` and **removes the platform admin role
+   from single sign-on users who never received it explicitly** in System > Users (for
+   example through `BOOTSTRAP_ADMIN_SUBS`), only when an enabled local platform admin
+   remains. Each change is in the audit log as `user.updated` by `system`.
+2. Make sure a local platform admin exists, and keep one:
+   `node dist/cli.js users create --username admin --admin` in the api container. Then
+   promote the people who should be admins in System > Users.
+3. If you used the `OIDC_*` variables, the api imports them into System > Settings >
+   Single sign on at its first start (log line and `sso.imported` audit event). Check the
+   page, then remove the variables (and the chart's `oidc.*` values; keep the
+   `OIDC_CLIENT_SECRET` key of the Secret until the import is done). Changes in the portal
+   win from then on.
+4. Helm: keep or set `networkPolicy.oidc.to` to your Keycloak address.
+
 ## [0.2.1] - 2026-12-03
 
 Security release: the container images of 0.2.0 failed the Trivy scan in CI. No change to
@@ -132,7 +225,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/devaiops-labs/vulnfleet/releases/tag/v0.1.0

@@ -17,10 +17,12 @@ export function UserMenu() {
     logout.mutate(undefined, {
       onSuccess: (result) => {
         const next = safeExternalUrl(result.redirectUrl);
+        // "signedOut": the sign-in page does not send the browser straight back to
+        // single sign-on when it redirects automatically.
         if (next) window.location.assign(next);
-        else void navigate('/login', { replace: true });
+        else void navigate('/login?signedOut=1', { replace: true });
       },
-      onError: () => void navigate('/login', { replace: true }),
+      onError: () => void navigate('/login?signedOut=1', { replace: true }),
     });
   };
 

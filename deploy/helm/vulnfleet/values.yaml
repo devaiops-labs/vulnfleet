@@ -59,6 +59,10 @@ config:
   extraEnv: []
   extraEnvFrom: []
 
+# Deprecated in 0.3.0. Single sign-on is configured in the portal, in System > Settings >
+# Single sign on (allow the api to reach your identity provider with networkPolicy.oidc).
+# Kept for upgrades from 0.2: when enabled, these values (and the OIDC_CLIENT_SECRET key of
+# the Secret) are imported once at the first start, then ignored. Remove them afterwards.
 oidc:
   enabled: false
   # https issuer URL, e.g. https://keycloak.example.com/realms/vulnfleet
@@ -66,7 +70,7 @@ oidc:
   clientId: vulnfleet
   displayName: Single sign-on
   scopes: openid profile email
-  # OIDC "sub" values made platform admins at every sign-in.
+  # Removed in 0.3.0 and ignored: promote users in System > Users.
   bootstrapAdminSubs: []
 
 # --- Workloads ------------------------------------------------------------------------
@@ -217,7 +221,8 @@ networkPolicy:
     to: []
     ports:
       - { port: 5432, protocol: TCP }
-  # OIDC issuer (api only), when oidc.enabled.
+  # Identity provider for single sign-on (api only), e.g. your Keycloak. Needed as soon as
+  # single sign-on is enabled in System > Settings > Single sign on.
   oidc:
     to: []
     ports:

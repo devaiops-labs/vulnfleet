@@ -5,7 +5,8 @@ import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'j
 
 /**
  * Minimal OpenID provider for integration tests: discovery, JWKS, token endpoint with
- * PKCE checks, end-session endpoint, and signed logout tokens. Issuer on localhost.
+ * PKCE checks (client authenticated first, like Keycloak), end-session
+ * endpoint, and signed logout tokens. Issuer on localhost.
  */
 export interface FakeOidc {
   issuer: string;
@@ -83,13 +84,20 @@ export async function startFakeOidc(): Promise<FakeOidc> {
           'base64',
         ).toString();
         const [id, secret] = auth.split(':').map(decodeURIComponent);
+        // Like Keycloak: the client is authenticated first (401 when that fails), then
+        // the code is checked (400 "invalid_grant").
+        if (id !== clientId || secret !== clientSecret) {
+          json(401, {
+            error: 'unauthorized_client',
+            error_description: 'Invalid client or Invalid client credentials',
+          });
+          return;
+        }
         const pending = codes.get(form.get('code') ?? '');
         codes.delete(form.get('code') ?? '');
         const verifier = form.get('code_verifier') ?? '';
         const challenge = createHash('sha256').update(verifier).digest('base64url');
         if (
-          id !== clientId ||
-          secret !== clientSecret ||
           !pending ||
           pending.challenge !== challenge ||
           pending.redirectUri !== form.get('redirect_uri')

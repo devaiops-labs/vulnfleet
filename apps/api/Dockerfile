@@ -10,18 +10,46 @@
 ARG NODE_IMAGE=node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 ARG PNPM_VERSION=12.23.0
 
+# pnpm, pinned, on top of the Node.js image. Corepack is not bundled with Node 25+.
+# Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional
+# build secret: --secret id=ca_bundle,src=/path/to/ca.pem (never baked in).
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
     NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle
-# Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional
-# build secret: --secret id=ca_bundle,src=/path/to/ca.pem (never baked in).
-# Corepack is not bundled with Node 25+: install a pinned pnpm explicitly.
 RUN --mount=type=secret,id=ca_bundle,required=false \
     npm install --global "pnpm@${PNPM_VERSION}" && npm cache clean --force
 WORKDIR /repo
+
+# Same as base, but always on the build host's own platform (no emulation).
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS base-native
+ARG PNPM_VERSION
+ENV PNPM_HOME=/pnpm \
+    PATH=/pnpm:$PATH \
+    CI=true \
+    NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    npm install --global "pnpm@${PNPM_VERSION}" && npm cache clean --force
+WORKDIR /repo
+
+# Compiles the code (prisma generate + tsc) natively on the build host. The output is
+# plain JavaScript, identical for every target platform. Under QEMU emulation (arm64
+# images built on amd64 runners), the Prisma CLI's WebAssembly schema engine returns
+# corrupted JSON and `prisma generate` fails with "[Context: getDmmf]".
+FROM base-native AS compile
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY packages/shared/package.json packages/shared/
+COPY apps/api/package.json apps/api/
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
+    pnpm install --frozen-lockfile --filter "@vulnfleet/api..."
+COPY tsconfig.base.json ./
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+RUN pnpm --filter "@vulnfleet/api..." build
 
 # Download dependencies using only the lockfile, so this layer is reused
 # until pnpm-lock.yaml changes.
@@ -32,6 +60,8 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     pnpm fetch
 
+# Installs the dependencies for the target platform (native modules, Prisma engines)
+# and assembles the bundles with the code compiled above.
 FROM fetch AS build
 COPY package.json ./
 COPY packages/shared/package.json packages/shared/
@@ -40,10 +70,10 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
     pnpm install --prefer-offline --frozen-lockfile --filter "@vulnfleet/api..."
-COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
-RUN pnpm --filter "@vulnfleet/api..." build
+COPY --from=compile /repo/packages/shared/dist packages/shared/dist
+COPY --from=compile /repo/apps/api/dist apps/api/dist
 # Production-only node_modules plus the built output.
 RUN --mount=type=secret,id=ca_bundle,required=false \
     --mount=type=cache,id=pnpm-store,target=/pnpm/store \

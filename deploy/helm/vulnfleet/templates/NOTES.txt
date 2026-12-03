@@ -17,9 +17,15 @@ reach PostgreSQL. Set it to the database address, for example:
 WARNING: networkPolicy.clusterApis.to is empty, so the collector cannot reach any
 monitored cluster. List the API server addresses of your clusters.
 {{- end }}
-{{- if and .Values.oidc.enabled (not .Values.networkPolicy.oidc.to) }}
+{{- if not .Values.networkPolicy.oidc.to }}
 
-WARNING: oidc.enabled=true but networkPolicy.oidc.to is empty, so the api cannot reach
-the OIDC issuer.
+Note: networkPolicy.oidc.to is empty, so the api cannot reach an identity provider. To use
+single sign-on (System > Settings > Single sign on), list your Keycloak address there.
 {{- end }}
+{{- end }}
+{{- if .Values.oidc.enabled }}
+
+DEPRECATED: oidc.* values. Single sign-on was imported into System > Settings > Single
+sign on at the first start of 0.3 (if it was not configured there yet) and is managed
+there from now on. Remove oidc.* from your values.
 {{- end }}

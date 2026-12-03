@@ -79,7 +79,6 @@ export class UsersRepository {
     username: string;
     displayName: string;
     email: string | null;
-    forceAdmin: boolean;
   }): Promise<UserRecord> {
     const profile = { username: data.username, displayName: data.displayName, email: data.email };
     return this.prisma.user.upsert({
@@ -90,9 +89,11 @@ export class UsersRepository {
         issuer: data.issuer,
         subject: data.subject,
         ...profile,
-        isPlatformAdmin: data.forceAdmin,
+        // Never an admin by signing in: roles come only from System > Users (0.3.0).
+        isPlatformAdmin: false,
       },
-      update: { ...profile, ...(data.forceAdmin ? { isPlatformAdmin: true } : {}) },
+      // Only the profile follows the provider; roles and the disabled flag are the portal's.
+      update: profile,
     });
   }
 

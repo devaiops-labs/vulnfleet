@@ -1,10 +1,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  adminSsoSettingsSchema,
   adminVulnerabilitySettingsSchema,
   SEVERITIES,
   suppressionListSchema,
+  ssoTestResultSchema,
   suppressionSchema,
   vulnerabilitySettingsSchema,
+  type TestSsoConnectionInput,
+  type UpdateSsoSettingsInput,
   type CreateSuppressionInput,
   type Severity,
   type SuppressionListQuery,
@@ -101,4 +105,47 @@ export function useDeleteSuppression() {
   return useSettingsMutation((id: string) =>
     sendJson('DELETE', `/api/v1/admin/suppressions/${encodeURIComponent(id)}`),
   );
+}
+
+// ─── Single sign-on (docs/adr/0017) ──────────────────────────────
+
+const SSO_KEY = ['admin', 'settings', 'sso'] as const;
+
+export function useAdminSsoSettings() {
+  return useQuery({
+    queryKey: SSO_KEY,
+    queryFn: ({ signal }) =>
+      fetchJson('/api/v1/admin/settings/sso', adminSsoSettingsSchema, { signal }),
+  });
+}
+
+/** Saving or removing also refreshes the sign-in options (button text, redirect). */
+function useSsoMutation<TVariables, TResult>(fn: (variables: TVariables) => Promise<TResult>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: SSO_KEY }),
+        client.invalidateQueries({ queryKey: ['auth', 'config'] }),
+      ]);
+    },
+  });
+}
+
+export function useSaveSsoSettings() {
+  return useSsoMutation((input: UpdateSsoSettingsInput) =>
+    sendJson('PUT', '/api/v1/admin/settings/sso', input, adminSsoSettingsSchema),
+  );
+}
+
+export function useRemoveSsoSettings() {
+  return useSsoMutation(() => sendJson('DELETE', '/api/v1/admin/settings/sso'));
+}
+
+export function useTestSsoConnection() {
+  return useMutation({
+    mutationFn: (input: TestSsoConnectionInput) =>
+      sendJson('POST', '/api/v1/admin/settings/sso/test', input, ssoTestResultSchema),
+  });
 }

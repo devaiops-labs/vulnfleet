@@ -491,3 +491,29 @@ model VulnerabilitySuppression {
   @@index([expiresAt])
   @@map("vulnerability_suppressions")
 }
+
+// Single sign-on, configured in System > Settings > Single sign on (docs/adr/0017).
+// One provider for now; providerType names the kind ("keycloak-oidc").
+model SsoSettings {
+  id                     Int      @id @default(1)
+  providerType           String
+  enabled                Boolean  @default(false)
+  issuerUrl              String
+  clientId               String
+  // Client secret: AES-256-GCM with TOKEN_ENCRYPTION_KEYS, bound to this row. Never returned.
+  clientSecretCiphertext Bytes
+  clientSecretIv         Bytes
+  clientSecretAuthTag    Bytes
+  clientSecretKeyVersion String
+  scopes                 String   @default("openid profile email")
+  buttonLabel            String
+  // Hide the local sign-in form and send the browser straight to the provider.
+  autoRedirect           Boolean  @default(false)
+  // Created from the 0.2 OIDC_* variables at the first start of 0.3.
+  importedFromEnv        Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  updatedById            String?  @db.Uuid
+
+  @@map("sso_settings")
+}

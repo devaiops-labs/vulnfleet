@@ -21,8 +21,6 @@ import { hashPassword } from '../auth/password-hasher.js';
 import type { Actor, Principal } from '../auth/principal.js';
 import { SessionService } from '../auth/session.service.js';
 import { ValidationFailedException } from '../common/zod-validation.js';
-import { ENV } from '../config/config.module.js';
-import type { Env } from '../config/env.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { UsernameTakenError, UsersRepository, type UserRecord } from './users.repository.js';
 
@@ -63,7 +61,6 @@ interface Context {
 @Injectable()
 export class UsersService {
   constructor(
-    @Inject(ENV) private readonly env: Env,
     @Inject(UsersRepository) private readonly users: UsersRepository,
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(AuditService) private readonly audit: AuditService,
@@ -137,16 +134,6 @@ export class UsersService {
     if (self && (input.disabled === true || input.isPlatformAdmin === false)) {
       throw new UnprocessableEntityException(
         'You cannot disable your own account or remove your own admin role',
-      );
-    }
-    if (
-      user.provider === 'OIDC' &&
-      input.isPlatformAdmin === false &&
-      user.subject !== null &&
-      this.env.BOOTSTRAP_ADMIN_SUBS.includes(user.subject)
-    ) {
-      throw new UnprocessableEntityException(
-        'This user is listed in BOOTSTRAP_ADMIN_SUBS; remove it there first',
       );
     }
     const losesAdmin =

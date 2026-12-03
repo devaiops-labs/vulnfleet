@@ -199,6 +199,7 @@
           "type": "string"
         },
         "bootstrapAdminSubs": {
+          "description": "Removed in 0.3.0 and ignored.",
           "type": "array",
           "items": {
             "type": "string",

@@ -11,6 +11,8 @@ import { ConfigModule } from './config/config.module.js';
 import { loadEnv } from './config/env.js';
 import { CryptoModule } from './crypto/crypto.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SsoSettingsService } from './sso/sso-settings.service.js';
+import { SsoModule } from './sso/sso.module.js';
 import { UsersRepository } from './users/users.repository.js';
 import { UsersModule } from './users/users.module.js';
 import { UsersService } from './users/users.service.js';
@@ -21,12 +23,18 @@ Usage:
   node dist/cli.js users create --username <name> [--display-name <text>] [--email <email>]
                                 [--admin] [--must-change-password]
   node dist/cli.js users reset-password --username <name> [--must-change-password]
+  node dist/cli.js sso disable
+
+"sso disable" turns single sign-on and its automatic redirect off, for when the identity
+provider is unreachable or misconfigured; local accounts sign in at /login again.
 
 The password is read from standard input: typed at a hidden prompt, or piped, e.g.
   printf '%s' "$PASSWORD" | docker compose exec -T api node dist/cli.js users create --username admin --admin
 It is never accepted as an argument, so it does not end up in shell history.`;
 
-@Module({ imports: [ConfigModule, PrismaModule, CryptoModule, AuditModule, UsersModule] })
+@Module({
+  imports: [ConfigModule, PrismaModule, CryptoModule, AuditModule, SsoModule, UsersModule],
+})
 class CliModule {}
 
 class CliError extends Error {}
@@ -82,6 +90,12 @@ async function run(app: INestApplicationContext, argv: string[]): Promise<string
     },
   });
   const [group, command] = positionals;
+  if (!values.help && group === 'sso' && command === 'disable') {
+    const changed = await app.get(SsoSettingsService).disable({ principal: SYSTEM_ACTOR });
+    return changed
+      ? 'Single sign-on disabled; its sessions were ended. Local accounts can sign in at /login.'
+      : 'Single sign-on was not enabled; nothing changed.';
+  }
   if (values.help || group !== 'users' || !command) throw new CliError(USAGE);
   const username = usernameSchema.safeParse(values.username);
   if (!username.success)

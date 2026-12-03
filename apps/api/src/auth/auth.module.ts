@@ -1,5 +1,7 @@
 import { Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { AdminSsoController } from '../sso/sso.controller.js';
+import { SsoSettingsService } from '../sso/sso-settings.service.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
@@ -9,7 +11,7 @@ import { OidcService } from './oidc.service.js';
 
 @Module({
   imports: [UsersModule],
-  controllers: [AuthController],
+  controllers: [AuthController, AdminSsoController],
   providers: [
     AuthGuard,
     { provide: APP_GUARD, useExisting: AuthGuard },
@@ -19,9 +21,14 @@ import { OidcService } from './oidc.service.js';
   ],
 })
 export class AuthModule implements OnApplicationBootstrap {
-  constructor(@Inject(AuthGuard) private readonly guard: AuthGuard) {}
+  constructor(
+    @Inject(AuthGuard) private readonly guard: AuthGuard,
+    @Inject(SsoSettingsService) private readonly sso: SsoSettingsService,
+  ) {}
 
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
     this.guard.logMode();
+    // Upgrade from 0.2: OIDC_* variables become database settings, once.
+    await this.sso.importFromEnvironment();
   }
 }

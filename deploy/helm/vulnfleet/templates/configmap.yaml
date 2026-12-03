@@ -45,5 +45,4 @@ data:
   OIDC_CLIENT_ID: {{ required "oidc.clientId is required" .Values.oidc.clientId | quote }}
   OIDC_DISPLAY_NAME: {{ .Values.oidc.displayName | quote }}
   OIDC_SCOPES: {{ .Values.oidc.scopes | quote }}
-  BOOTSTRAP_ADMIN_SUBS: {{ join "," .Values.oidc.bootstrapAdminSubs | quote }}
   {{- end }}

@@ -2,6 +2,8 @@ import request from 'supertest';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { authConfigSchema, currentUserSchema, logoutResultSchema } from '@vulnfleet/shared';
+import { SYSTEM_ACTOR } from '../../src/auth/principal.js';
+import { UsersService } from '../../src/users/users.service.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
 import { createTestDatabase, sqlClient } from '../helpers/database.js';
 import { startFakeOidc, type FakeOidc } from '../helpers/fake-oidc.js';
@@ -15,13 +17,15 @@ const ALICE = {
   email: 'alice@example.com',
 };
 const BOB = { sub: 'bob-sub-0002', preferred_username: 'bob', name: 'Bob Viewer' };
+const ADMIN_PASSWORD = 'local-admin-password-1';
 const BACKCHANNEL_EVENT = { 'http://schemas.openid.net/event/backchannel-logout': {} };
 
-describe('single sign-on with OpenID Connect (fake provider)', () => {
+describe('single sign-on with OpenID Connect (fake provider, configured in the portal)', () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let testApp: TestApp;
   let sql: pg.Client;
   let idp: FakeOidc;
+  let admin: ReturnType<typeof request.agent>;
 
   /** Runs the browser side of the authorization code flow. */
   const signIn = async (
@@ -54,14 +58,38 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
       AUTH_MODE: 'session',
       PUBLIC_URL,
       SESSION_COOKIE_SECURE: 'false',
-      OIDC_ENABLED: 'true',
-      OIDC_ISSUER_URL: idp.issuer,
-      OIDC_CLIENT_ID: idp.clientId,
-      OIDC_CLIENT_SECRET: idp.clientSecret,
-      OIDC_DISPLAY_NAME: 'Company SSO',
-      BOOTSTRAP_ADMIN_SUBS: ALICE.sub,
     });
     sql = await sqlClient(database.url);
+    // The first admin is a local account (CLI); it enables single sign-on in the portal.
+    await testApp.app.get(UsersService).createLocal(
+      {
+        username: 'admin',
+        displayName: 'Admin',
+        email: null,
+        password: ADMIN_PASSWORD,
+        isPlatformAdmin: true,
+        mustChangePassword: false,
+      },
+      { principal: SYSTEM_ACTOR },
+    );
+    admin = request.agent(testApp.server);
+    await admin
+      .post('/api/v1/auth/login')
+      .set(CSRF)
+      .send({ username: 'admin', password: ADMIN_PASSWORD })
+      .expect(204);
+    await admin
+      .put('/api/v1/admin/settings/sso')
+      .set(CSRF)
+      .send({
+        type: 'keycloak-oidc',
+        enabled: true,
+        issuerUrl: idp.issuer,
+        clientId: idp.clientId,
+        clientSecret: idp.clientSecret,
+        buttonLabel: 'Sign in with Company SSO',
+      })
+      .expect(200);
   });
 
   afterAll(async () => {
@@ -72,7 +100,9 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
   });
 
   beforeEach(async () => {
-    await sql.query('DELETE FROM users; DELETE FROM oidc_login_flows; DELETE FROM audit_events;');
+    await sql.query(
+      "DELETE FROM users WHERE provider = 'OIDC'; DELETE FROM oidc_login_flows; DELETE FROM audit_events;",
+    );
   });
 
   it('offers both local and single sign-on', async () => {
@@ -80,7 +110,7 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
     expect(authConfigSchema.parse(res.body)).toEqual({
       mode: 'session',
       localLogin: true,
-      oidc: { displayName: 'Company SSO' },
+      oidc: { buttonLabel: 'Sign in with Company SSO', autoRedirect: false },
     });
   });
 
@@ -101,7 +131,7 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
     expect(url.search).not.toContain(rows[0]?.id ?? 'x');
   });
 
-  it('signs in, creates the user and makes BOOTSTRAP_ADMIN_SUBS admins', async () => {
+  it('signs in and creates the user without any role or data', async () => {
     const { agent, callback } = await signIn(ALICE, { returnTo: '/findings?severity=CRITICAL' });
     expect(callback.headers['location']).toBe('/findings?severity=CRITICAL');
     const me = currentUserSchema.parse((await agent.get('/api/v1/auth/me').expect(200)).body);
@@ -110,14 +140,21 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
       displayName: 'Alice Admin',
       email: 'alice@example.com',
       provider: 'oidc',
-      isPlatformAdmin: true,
+      isPlatformAdmin: false,
       mustChangePassword: false,
     });
-    await agent.get('/api/v1/admin/users').expect(200);
+    // 0.2.x made some single sign-on users platform admins at sign-in; never again.
+    await agent.get('/api/v1/admin/users').expect(403);
+    expect((await agent.get('/api/v1/overview').expect(200)).body.clusters).toEqual([]);
+    const { rows: users } = await sql.query<{ isPlatformAdmin: boolean }>(
+      `SELECT "isPlatformAdmin" FROM users WHERE subject = $1`,
+      [ALICE.sub],
+    );
+    expect(users).toEqual([{ isPlatformAdmin: false }]);
 
     // The id_token is stored encrypted, never in clear.
     const { rows } = await sql.query<{ idTokenCiphertext: Buffer | null; oidcSid: string }>(
-      'SELECT "idTokenCiphertext", "oidcSid" FROM sessions',
+      `SELECT "idTokenCiphertext", "oidcSid" FROM sessions WHERE provider = 'OIDC'`,
     );
     expect(rows[0]?.idTokenCiphertext?.length).toBeGreaterThan(100);
     expect(rows[0]?.idTokenCiphertext?.toString('utf8')).not.toMatch(/^eyJ/);
@@ -155,7 +192,7 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
       .get('/api/v1/auth/oidc/callback?code=abc&state=def')
       .expect(302);
     expect(noFlow.headers['location']).toBe('/login?error=sso_failed');
-    expect((await sql.query('SELECT 1 FROM sessions')).rowCount).toBe(0);
+    expect((await sql.query("SELECT 1 FROM sessions WHERE provider = 'OIDC'")).rowCount).toBe(0);
     const { rows } = await sql.query<{ details: { reason: string } }>(
       "SELECT details FROM audit_events WHERE action = 'user.login_failed' ORDER BY id",
     );
@@ -211,30 +248,36 @@ describe('single sign-on with OpenID Connect (fake provider)', () => {
     await bob.agent.get('/api/v1/auth/me').expect(401);
   });
 
-  it('BOOTSTRAP_ADMIN_SUBS users cannot be demoted from the portal', async () => {
-    const { agent } = await signIn(ALICE);
+  it('only an explicit promotion makes a single sign-on user an admin, and it sticks', async () => {
     await signIn(BOB);
-    const { rows } = await sql.query<{ id: string; subject: string }>(
-      'SELECT id, subject FROM users',
-    );
-    const bob = rows.find((row) => row.subject === BOB.sub);
-    const alice = rows.find((row) => row.subject === ALICE.sub);
-    await agent
-      .patch(`/api/v1/admin/users/${bob?.id ?? ''}`)
+    const { rows } = await sql.query<{ id: string }>('SELECT id FROM users WHERE subject = $1', [
+      BOB.sub,
+    ]);
+    const bobId = rows[0]?.id ?? '';
+    await admin
+      .patch(`/api/v1/admin/users/${bobId}`)
       .set(CSRF)
       .send({ isPlatformAdmin: true })
       .expect(200);
-    // Bob is now an admin and tries to demote Alice.
-    const bobAgent = (await signIn(BOB)).agent;
-    await bobAgent
-      .patch(`/api/v1/admin/users/${alice?.id ?? ''}`)
-      .set(CSRF)
-      .send({ isPlatformAdmin: false })
-      .expect(422);
-    await bobAgent
-      .patch(`/api/v1/admin/users/${alice?.id ?? ''}`)
+    // Signing in again updates the profile only: the role given in the portal stays.
+    const { agent } = await signIn(BOB);
+    const me = currentUserSchema.parse((await agent.get('/api/v1/auth/me').expect(200)).body);
+    expect(me.isPlatformAdmin).toBe(true);
+    await agent.get('/api/v1/admin/users').expect(200);
+    // Name and email still come from the provider.
+    await admin
+      .patch(`/api/v1/admin/users/${bobId}`)
       .set(CSRF)
       .send({ displayName: 'Renamed' })
       .expect(422);
+    await admin
+      .patch(`/api/v1/admin/users/${bobId}`)
+      .set(CSRF)
+      .send({ isPlatformAdmin: false })
+      .expect(200);
+    expect(
+      currentUserSchema.parse((await agent.get('/api/v1/auth/me').expect(200)).body)
+        .isPlatformAdmin,
+    ).toBe(false);
   });
 });

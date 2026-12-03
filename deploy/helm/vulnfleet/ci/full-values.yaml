@@ -13,10 +13,9 @@ extraCaCertificates:
 oidc:
   enabled: true
   issuerUrl: https://sso.example.com/realms/vulnfleet
-  bootstrapAdminSubs: [a11ce000-0000-4000-8000-000000000001]
 api:
   image:
-    tag: 0.2.1
+    tag: 0.3.0
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000001
   autoscaling:
     enabled: true
