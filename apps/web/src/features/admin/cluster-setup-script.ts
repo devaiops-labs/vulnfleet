@@ -127,10 +127,10 @@ echo "===== API server URL ====="
 echo "$SERVER"
 echo
 echo "===== CA certificate (PEM) ====="
-printf '%s' "$CA" | base64 --decode
+printf '%s' "$CA" | base64 -d
 echo
 echo "===== ServiceAccount token ====="
-printf '%s' "$TOKEN" | base64 --decode
+printf '%s' "$TOKEN" | base64 -d
 echo
 echo
 echo "Paste the values into Vulnfleet, then clear the terminal: the token is a credential."

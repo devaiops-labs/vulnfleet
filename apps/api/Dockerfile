@@ -7,7 +7,7 @@
 # Prisma CLI is large and is not needed by the api or the collector.
 # Build from the repository root: docker build -f apps/api/Dockerfile .
 
-ARG NODE_IMAGE=node:26.13.1-alpine3.24@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+ARG NODE_IMAGE=node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
 ARG PNPM_VERSION=12.23.0
 
 FROM ${NODE_IMAGE} AS base
@@ -57,8 +57,17 @@ RUN --mount=type=secret,id=ca_bundle,required=false \
     pnpm --filter @vulnfleet/api deploy --legacy /migrate
 
 FROM ${NODE_IMAGE} AS runtime-base
+# The Node.js base image lags behind Alpine security fixes (openssl, busybox, ... at the
+# time of writing): apply them at build time. ALPINE_UPGRADE=false skips this step for
+# builds without access to the Alpine package mirrors; such images fail the Trivy scan.
+ARG ALPINE_UPGRADE=true
 # npm, npx, and yarn are not needed at runtime: removed to shrink the attack surface.
-RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+RUN --mount=type=secret,id=ca_bundle,required=false \
+    if [ "$ALPINE_UPGRADE" = true ]; then \
+      if [ -f /run/secrets/ca_bundle ]; then export SSL_CERT_FILE=/run/secrets/ca_bundle; fi; \
+      apk upgrade --no-cache; \
+    fi \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
            /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 ENV NODE_ENV=production
 WORKDIR /app

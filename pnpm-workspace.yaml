@@ -17,3 +17,6 @@ allowBuilds:
 overrides:
   # GHSA ReDoS in Schema.TemplateLiteral; pulled in by the Prisma CLI (migrate image).
   effect@<3.22.1: ^3.22.5
+  # CVE-2026-137199 (command injection on Windows); pulled in by foreground-child
+  # via the Prisma CLI (migrate image) and by eslint (dev only).
+  cross-spawn@<7.1.0: ^7.1.2

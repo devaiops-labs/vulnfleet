@@ -36,7 +36,7 @@ example Keycloak), and each user only sees the clusters and namespaces granted t
 > by Aqua Security. "Trivy" is a trademark of its owner.
 
 <p align="center">
-  <img src="docs/images/screenshots/overview-light.png" alt="Fleet overview: totals, occurrences by severity, 30-day trends, most affected namespaces and images, and the freshness of every cluster" width="100%">
+  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the fleet overview and its cluster picker, findings searched and filtered by severity, a vulnerability's detail, images, and the System area (groups, severity levels, suppressions), ending in the dark theme" width="100%"></a>
 </p>
 
 ## Contents
@@ -114,6 +114,8 @@ All screenshots show fictional demo data.
 | [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)                           | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                            |
 | **Severity levels**                                                                                                    | **Suppressions**                                                                                                        |
 | [![Severity levels](docs/images/screenshots/settings-severities.png)](docs/images/screenshots/settings-severities.png) | [![Suppressions](docs/images/screenshots/settings-suppressions.png)](docs/images/screenshots/settings-suppressions.png) |
+| **System: clusters**                                                                                                   | **System: users**                                                                                                       |
+| [![System: clusters](docs/images/screenshots/admin-clusters.png)](docs/images/screenshots/admin-clusters.png)          | [![System: users](docs/images/screenshots/admin-users.png)](docs/images/screenshots/admin-users.png)                    |
 | **Dark theme**                                                                                                         | **Sign-in**                                                                                                             |
 | [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                      |
 
@@ -204,16 +206,28 @@ The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api,
 the migration Job, and NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is
 external, and the chart never creates a Secret.
 
-1. Build and push the images to your registry (prebuilt images are on the
-   [roadmap](#roadmap)):
+1. Pick the images. From 0.2.1, every release publishes them to the GitHub Container
+   Registry for `linux/amd64` and `linux/arm64`, scanned with Trivy and with build
+   provenance:
+
+   ```text
+   ghcr.io/devaiops-labs/vulnfleet-api:0.2.1
+   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.2.1
+   ghcr.io/devaiops-labs/vulnfleet-web:0.2.1
+   ```
+
+   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.2.1`)
+   for the values file, and check the provenance if you want
+   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.2.1 --owner devaiops-labs`).
+   To build your own instead:
 
    ```bash
    REGISTRY=registry.example.com/platform
-   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.2.0 .
-   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.2.0 .
-   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.2.0 .
+   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.2.1 .
+   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.2.1 .
+   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.2.1 .
    for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-     docker push $REGISTRY/$image:0.2.0      # note each digest for the values file
+     docker push $REGISTRY/$image:0.2.1      # note each digest for the values file
    done
    ```
 
@@ -231,14 +245,14 @@ external, and the chart never creates a Secret.
 3. Write a values file (the smallest one that works):
 
    ```yaml
-   imageRegistry: registry.example.com/platform
+   imageRegistry: ghcr.io/devaiops-labs # or your registry
    api:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
    web:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
    migrate:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -521,10 +535,12 @@ Done ([changelog](CHANGELOG.md)):
   metrics, and security and load tests.
 - 0.2.0: System area, counted severity levels, CVE suppressions with expiry, and only the
   latest scan of each workload.
+- 0.2.1: security release (container image updates for OpenSSL, BusyBox, and
+  `cross-spawn`) and prebuilt multi-arch images on GHCR.
 
 Planned or under consideration (contributions welcome):
 
-- Prebuilt multi-arch images on GHCR and a published Helm chart repository
+- A published Helm chart repository
 - Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings
 - Group sync from OIDC claims

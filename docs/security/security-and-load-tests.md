@@ -20,6 +20,12 @@ The web image's `apk upgrade` could not be run in the validation sandbox (no acc
 Alpine mirrors there); it was validated with `ALPINE_UPGRADE=false`. Build it normally on a
 machine with internet access and re-run `trivy image vulnfleet-web:dev`.
 
+Update for 0.2.1 (2026-12-03): new Alpine advisories (OpenSSL, BusyBox) and a critical
+`cross-spawn` advisory (CVE-2026-137199, in the Prisma CLI of the migrate image) made the
+api and migrate images fail the CI scan. The api Dockerfile now runs `apk upgrade` at build
+time like the web one (same `ALPINE_UPGRADE` switch), and a pnpm override raises
+`cross-spawn` to 7.1.2.
+
 ## Load test
 
 `pnpm test:load` seeds a synthetic fleet through the real collector (fake Kubernetes API),

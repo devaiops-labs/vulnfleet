@@ -7,6 +7,42 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+Security release: the container images of 0.2.0 failed the Trivy scan in CI. No change to
+the application's behavior, the database, the Helm values, or the environment variables.
+From this release on, the images are also published to the GitHub Container Registry.
+
+### Added
+
+- **Prebuilt images on GHCR**: pushing a version tag publishes `vulnfleet-api`,
+  `vulnfleet-api-migrate`, and `vulnfleet-web` to `ghcr.io/devaiops-labs` for
+  `linux/amd64` and `linux/arm64`, tagged `0.2.1`, `0.2`, and `latest`, with an SBOM and
+  build provenance. Nothing is published unless the Trivy scan of all three images passes.
+  See [RELEASING.md](RELEASING.md).
+- An animated tour of the portal at the top of the README; the screenshots show the current
+  layout, including the System area.
+
+### Security
+
+- **api and migrate images**: the Node.js base image is now `node:26.14.0-alpine3.24`, and
+  the images apply Alpine security updates at build time (`apk upgrade`), like the web
+  image already did. This fixes OpenSSL CVE-2026-124709 and CVE-2026-107494 (`libcrypto3`,
+  `libssl3`) and BusyBox CVE-2026-140044 (`busybox`, `ssl_client`). `ALPINE_UPGRADE=false`
+  skips the step for builds without access to the Alpine mirrors.
+- **migrate image**: `cross-spawn` 7.0.6 (CVE-2026-137199, critical), pulled in by the
+  Prisma CLI through `foreground-child`, is raised to 7.1.2 with a pnpm override.
+
+### Fixed
+
+- The cluster setup script used `base64 --decode`, which BusyBox (Alpine) does not accept;
+  it now uses `base64 -d`, which GNU, BusyBox, and macOS all accept.
+
+### Upgrade notes
+
+- Rebuild and redeploy the three images, or switch to the published ones
+  (`imageRegistry: ghcr.io/devaiops-labs`). No migration and no configuration change.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
@@ -96,6 +132,7 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/devaiops-labs/vulnfleet/releases/tag/v0.1.0

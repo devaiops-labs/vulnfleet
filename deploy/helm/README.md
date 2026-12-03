@@ -6,8 +6,9 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
 
 ## Before installing
 
-1. Build and push the three images (`vulnfleet-api`, `vulnfleet-api-migrate`,
-   `vulnfleet-web`) to your registry, and note their digests.
+1. Use the published images (`ghcr.io/devaiops-labs/vulnfleet-api`, `vulnfleet-api-migrate`,
+   and `vulnfleet-web`, from 0.2.1), or build and push the three to your registry. Note
+   their digests.
 2. Create the namespace and the Secret (keep the key: tokens cannot be decrypted without it):
 
    ```bash
@@ -21,14 +22,14 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
 3. Write a values file. The smallest one that works:
 
    ```yaml
-   imageRegistry: registry.example.com/platform
+   imageRegistry: ghcr.io/devaiops-labs # or your registry
    api:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
    web:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of the Ingress controller
    migrate:
-     image: { tag: 0.2.0, digest: sha256:... }
+     image: { tag: 0.2.1, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:

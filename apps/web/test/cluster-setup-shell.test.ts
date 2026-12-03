@@ -38,6 +38,8 @@ describe.skipIf(process.platform === 'win32' || shells.length === 0)(
       const script = clusterSetupScript('prod', 'security');
       expect(script.startsWith('#!/bin/sh\n')).toBe(true);
       expect(script).not.toMatch(/pipefail|\[\[|\$\(seq /);
+      // BusyBox (Alpine) base64 only takes -d, not --decode.
+      expect(script).not.toMatch(/base64 --decode/);
     });
 
     it.each(shells)('runs with %s and prints the three values', (shell) => {

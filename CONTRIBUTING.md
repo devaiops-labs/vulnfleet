@@ -88,6 +88,8 @@ guides AI coding assistants). The most important ones:
    as a new ADR in `docs/adr` (copy `0000-template.md`).
 5. Open a pull request and fill in the template.
 
+Maintainers release by tagging `main`; see [RELEASING.md](RELEASING.md).
+
 ### Commit messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/) in small, focused commits:
