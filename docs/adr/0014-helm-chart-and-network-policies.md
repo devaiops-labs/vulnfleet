@@ -37,3 +37,11 @@ collector may reach the monitored clusters.
 - Operators create the Secret and list network destinations before installing.
 - A NetworkPolicy-capable CNI is required for the policies to have any effect.
 - Probes come from the kubelet, which most CNIs exempt from NetworkPolicy.
+
+## Update (0.5.0)
+
+To make the first install shorter, `networkPolicy.enabled` defaults to `false` and
+`web.trustedProxies` to the private ranges. The policies themselves are unchanged and stay
+deny-by-default once enabled; production installs on a CNI that enforces them should turn
+them on. An HTTPRoute (Gateway API) can replace or join the Ingress; with policies on,
+`networkPolicy.ingressController` selects the Gateway's data plane.

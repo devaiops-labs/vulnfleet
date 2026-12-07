@@ -16,10 +16,34 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Install with `helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet --version <version>`;
   installing from a clone (`deploy/helm/vulnfleet`) keeps working.
 
+- **Gateway API**: the chart can create an HTTPRoute (`httpRoute.enabled`, with
+  `parentRefs`, `hostnames`, `annotations`, and `labels`) to the web Service, instead of or
+  next to the Ingress. The host defaults to the one of `config.publicUrl`.
+
 ### Changed
 
+- **Simpler Helm defaults**: the smallest values file is now the Secret, `config.publicUrl`,
+  and an Ingress or HTTPRoute.
+  - `imageRegistry` defaults to `ghcr.io/devaiops-labs`, and the image tags still default to
+    the chart `appVersion`, so `helm install --version X` runs the images of release X.
+    Digests and tags remain optional overrides.
+  - `networkPolicy.enabled` defaults to `false`. Turn it on to keep the deny-by-default
+    policies.
+  - `web.trustedProxies` defaults to the private ranges (`10.0.0.0/8`, `172.16.0.0/12`,
+    `192.168.0.0/16`, `100.64.0.0/10`, `fc00::/7`), so the sign-in rate limit sees the
+    client address behind the Ingress controller without configuration.
 - Release workflow: the version check also requires the chart `version` in `Chart.yaml` to
   match the tag, and the chart is published only after all three images were.
+
+### Upgrade notes
+
+- **NetworkPolicies**: if you relied on the old default, set `networkPolicy.enabled: true`
+  before upgrading, or the upgrade removes the policies.
+- **Images without a registry prefix**: if you left `imageRegistry` empty to use local image
+  names, set `imageRegistry: ''` explicitly.
+- **Trusted proxies**: set `web.trustedProxies` to your controller's pod network (or `''`)
+  if clients in private ranges reach the web pods directly and could forge
+  `X-Forwarded-For`.
 
 ## [0.4.0] - 2026-12-06
 

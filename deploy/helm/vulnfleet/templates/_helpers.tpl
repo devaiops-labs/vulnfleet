@@ -65,6 +65,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end }}
 
+{{/* Host of config.publicUrl, without the port. */}}
+{{- define "vulnfleet.publicHost" -}}
+{{- (urlParse (include "vulnfleet.publicUrl" .)).hostname -}}
+{{- end }}
+
 {{- define "vulnfleet.secretName" -}}
 {{- required "secrets.existingSecret is required: create the Secret first (see deploy/helm/README.md)" .Values.secrets.existingSecret }}
 {{- end }}

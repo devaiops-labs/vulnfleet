@@ -9,16 +9,29 @@
 // Usage: pnpm test:helm
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAllDocuments } from 'yaml';
+import { parse, parseAllDocuments } from 'yaml';
 
 const HELM_IMAGE =
   'alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const chart = join(root, 'deploy', 'helm', 'vulnfleet');
+const appVersion = String(
+  (parse(readFileSync(join(chart, 'Chart.yaml'), 'utf8')) as { appVersion: string }).appVersion,
+);
+// Network policies are off by default: the minimal checks turn them on with a database and
+// one cluster API range.
+const minimalPolicies = [
+  '--set',
+  'networkPolicy.enabled=true',
+  '--set',
+  'networkPolicy.database.to[0].ipBlock.cidr=10.20.0.5/32',
+  '--set',
+  'networkPolicy.clusterApis.to[0].ipBlock.cidr=10.30.0.0/16',
+];
 
 type Manifest = {
   kind: string;
@@ -222,29 +235,62 @@ function checkNetworkPolicies(manifests: Manifest[]): void {
 }
 
 function checkMinimal(manifests: Manifest[]): void {
-  const byName = policies(manifests);
   assert.ok(
     !manifests.some((m) =>
-      ['Ingress', 'ServiceMonitor', 'PrometheusRule', 'HorizontalPodAutoscaler'].includes(m.kind),
+      [
+        'Ingress',
+        'HTTPRoute',
+        'NetworkPolicy',
+        'ServiceMonitor',
+        'PrometheusRule',
+        'HorizontalPodAutoscaler',
+      ].includes(m.kind),
     ),
   );
+  pass('minimal: optional resources off (Ingress, HTTPRoute, NetworkPolicy, monitoring, HPA)');
+
+  // Images default to the published ones, tagged with the chart appVersion.
+  const images = manifests
+    .filter((m) => m.kind === 'Deployment' || m.kind === 'Job')
+    .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])))
+    .sort();
+  assert.deepEqual(images, [
+    `ghcr.io/devaiops-labs/vulnfleet-api-migrate:${appVersion}`,
+    `ghcr.io/devaiops-labs/vulnfleet-api:${appVersion}`,
+    `ghcr.io/devaiops-labs/vulnfleet-api:${appVersion}`,
+    `ghcr.io/devaiops-labs/vulnfleet-web:${appVersion}`,
+  ]);
+  pass(`minimal: published images tagged with the chart appVersion (${appVersion})`);
+
+  const web = manifests.find(
+    (m) => m.kind === 'Deployment' && m.metadata.name === 'vf-vulnfleet-web',
+  );
+  const proxies = ((podSpecOf(web as Manifest)['containers'] as Json[])[0]?.['env'] as Json[]).find(
+    (variable) => variable['name'] === 'VULNFLEET_TRUSTED_PROXIES',
+  );
+  assert.match(String(proxies?.['value']), /^10\.0\.0\.0\/8,172\.16\.0\.0\/12,192\.168\.0\.0\/16/);
+  pass('minimal: the private ranges are trusted proxies by default');
+
   // No identity provider listed: the api has egress to the database only.
+  const byName = policies(render('minimal-values.yaml', minimalPolicies));
   const apiEgress = byName.get('vf-vulnfleet-api')?.['egress'] as Json[];
   assert.equal(apiEgress.length, 1);
-  pass('minimal: optional resources off, api egress limited to the database');
+  pass('minimal with network policies: api egress limited to the database');
 
   // Single sign-on is configured in the portal (0.3): listing the identity provider is
   // enough, without the deprecated oidc.* values.
   const withIdp = policies(
     render('minimal-values.yaml', [
+      ...minimalPolicies,
       '--set',
       'networkPolicy.oidc.to[0].ipBlock.cidr=203.0.113.10/32',
     ]),
   );
   assert.equal((withIdp.get('vf-vulnfleet-api')?.['egress'] as Json[]).length, 2);
-  pass('minimal: networkPolicy.oidc opens the api to the identity provider');
+  pass('minimal with network policies: networkPolicy.oidc opens the api to the identity provider');
 
   const withoutDestinations = render('minimal-values.yaml', [
+    ...minimalPolicies,
     '--set',
     'networkPolicy.database.to=null',
     '--set',
@@ -258,7 +304,7 @@ function checkMinimal(manifests: Manifest[]): void {
       `${name}: nothing allowed without destinations`,
     );
   }
-  pass('minimal: without destinations nothing is allowed (deny by default)');
+  pass('minimal with network policies: without destinations nothing is allowed (deny by default)');
 }
 
 function checkFull(manifests: Manifest[]): void {
@@ -278,6 +324,15 @@ function checkFull(manifests: Manifest[]): void {
     'vf-vulnfleet-web',
   );
   pass('full: Ingress with TLS, routed to the web only');
+  const route = manifests.find((m) => m.kind === 'HTTPRoute');
+  assert.equal(get(route, 'apiVersion'), 'gateway.networking.k8s.io/v1');
+  assert.equal(get(route, 'spec', 'parentRefs', '0', 'name'), 'public');
+  assert.equal(get(route, 'spec', 'parentRefs', '0', 'namespace'), 'gateway-system');
+  assert.deepEqual(get(route, 'spec', 'hostnames'), ['vulnfleet.example.com']);
+  assert.equal(get(route, 'spec', 'rules', '0', 'backendRefs', '0', 'name'), 'vf-vulnfleet-web');
+  assert.equal(get(route, 'spec', 'rules', '0', 'backendRefs', '0', 'port'), 80);
+  assert.equal(get(route, 'metadata', 'labels', 'gateway'), 'public');
+  pass('full: Gateway API HTTPRoute to the web, host from config.publicUrl');
   const monitor = manifests.find((m) => m.kind === 'ServiceMonitor');
   assert.equal(get(monitor, 'spec', 'endpoints', '0', 'path'), '/metrics');
   assert.ok(manifests.some((m) => m.kind === 'PrometheusRule'));
@@ -317,6 +372,11 @@ refuses(
   'overriding AUTH_MODE through extraEnv',
   ['--set', 'config.extraEnv[0].name=AUTH_MODE', '--set', 'config.extraEnv[0].value=dev'],
   /extraEnv/,
+);
+refuses(
+  'an HTTPRoute without a Gateway',
+  ['--set', 'httpRoute.enabled=true'],
+  /httpRoute\.parentRefs is required/,
 );
 refuses('an invalid image digest', ['--set', 'api.image.digest=latest'], /digest/);
 refuses('OIDC without an issuer', ['--set', 'oidc.enabled=true'], /oidc\.issuerUrl is required/);

@@ -1,0 +1,37 @@
+{{- if .Values.httpRoute.enabled }}
+{{- $web := include "vulnfleet.component" (dict "root" $ "component" "web") }}
+{{- if not .Values.httpRoute.parentRefs }}
+{{- fail "httpRoute.parentRefs is required when httpRoute.enabled=true: list the Gateway to attach to" }}
+{{- end }}
+apiVersion: {{ .Values.httpRoute.apiVersion }}
+kind: HTTPRoute
+metadata:
+  name: {{ include "vulnfleet.fullname" . }}
+  labels:
+    {{- include "vulnfleet.labels" . | nindent 4 }}
+    {{- with .Values.httpRoute.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
+  hostnames:
+    {{- if .Values.httpRoute.hostnames }}
+    {{- toYaml .Values.httpRoute.hostnames | nindent 4 }}
+    {{- else }}
+    - {{ include "vulnfleet.publicHost" . | quote }}
+    {{- end }}
+  rules:
+    # Everything goes to the web pods, which proxy /api to the api.
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ $web }}
+          port: {{ .Values.service.port }}
+{{- end }}

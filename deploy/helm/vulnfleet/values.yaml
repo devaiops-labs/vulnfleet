@@ -4,8 +4,10 @@
 nameOverride: ''
 fullnameOverride: ''
 
-# Default registry for the three images, e.g. ghcr.io/acme. Empty: no registry prefix.
-imageRegistry: ''
+# Registry of the three images. Defaults to the images published with each release; set
+# your own registry if you build them, or '' for no registry prefix. Image tags default to
+# the chart appVersion, so `helm install --version X` pulls the images of release X.
+imageRegistry: ghcr.io/devaiops-labs
 imagePullSecrets: []
 
 # --- Secrets (required) ------------------------------------------------------------
@@ -134,10 +136,12 @@ web:
     digest: ''
     pullPolicy: IfNotPresent
   replicas: 2
-  # CIDRs of the reverse proxies in front of the web pods (the Ingress controller's pod
-  # network), comma-separated. Their X-Forwarded-For is trusted for the per-address
-  # sign-in rate limit. Empty: the connecting address is used.
-  trustedProxies: ''
+  # CIDRs of the reverse proxies in front of the web pods (the Ingress controller or
+  # Gateway), comma-separated. Their X-Forwarded-For is trusted for the per-address
+  # sign-in rate limit. The default trusts the private ranges, which covers the pod network
+  # of most clusters; narrow it to your controller's pod network if clients inside those
+  # ranges reach the web pods directly. Empty: the connecting address is used.
+  trustedProxies: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,fc00::/7
   # Sign-in and password-change attempts per client address a minute (burst of 10).
   signinRatePerMinute: 10
   resources:
@@ -188,10 +192,26 @@ ingress:
     # Secret with the certificate (for example created by cert-manager).
     secretName: ''
 
-# --- Network policies (deny by default) --------------------------------------------
+# Gateway API (gateway.networking.k8s.io): an HTTPRoute to the web Service, attached to an
+# existing Gateway. Can be used instead of, or together with, the Ingress.
+httpRoute:
+  enabled: false
+  apiVersion: gateway.networking.k8s.io/v1
+  annotations: {}
+  labels: {}
+  # Gateways (and optionally listeners) to attach to. Required when enabled, e.g.
+  #   - name: public
+  #     namespace: gateway-system
+  #     sectionName: https
+  parentRefs: []
+  # Host names to route. Empty: the host of config.publicUrl.
+  hostnames: []
+
+# --- Network policies (off by default; deny by default when enabled) -----------------
 networkPolicy:
-  enabled: true
-  # Where the Ingress controller runs; allowed to reach the web pods on 8080.
+  enabled: false
+  # Where the Ingress controller (or the Gateway's data plane) runs; allowed to reach the
+  # web pods on 8080.
   ingressController:
     namespaceSelector:
       matchLabels:

@@ -5,6 +5,12 @@ Portal: {{ .Values.config.publicUrl }}
 Create the first platform admin (the password is read from a hidden prompt):
 
   kubectl -n {{ .Release.Namespace }} exec -it deploy/{{ include "vulnfleet.component" (dict "root" $ "component" "api") }} -- node dist/cli.js users create --username admin --admin
+{{- if not .Values.networkPolicy.enabled }}
+
+NetworkPolicies are off. To deny all traffic except what Vulnfleet needs, set
+networkPolicy.enabled=true and list networkPolicy.database.to and
+networkPolicy.clusterApis.to (see deploy/helm/README.md).
+{{- end }}
 {{- if .Values.networkPolicy.enabled }}
 {{- if not .Values.networkPolicy.database.to }}
 

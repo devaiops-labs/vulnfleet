@@ -29,7 +29,16 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt
   tls:
     secretName: vulnfleet-tls
+httpRoute:
+  enabled: true
+  labels:
+    gateway: public
+  parentRefs:
+    - name: public
+      namespace: gateway-system
+      sectionName: https
 networkPolicy:
+  enabled: true
   database:
     to:
       - ipBlock: { cidr: 10.20.0.5/32 }

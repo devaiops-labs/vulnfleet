@@ -214,46 +214,21 @@ Operator.
 ## Installing on Kubernetes with Helm
 
 The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api, collector,
-the migration Job, and NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is
-external, and the chart never creates a Secret.
+and the migration Job, with an optional Ingress or Gateway API HTTPRoute and optional
+NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is external, and the chart
+never creates a Secret.
 
-From 0.4.1, every release also publishes the chart as an OCI artifact to the GitHub
-Container Registry, with the chart version and `appVersion` equal to the release, and with
-build provenance:
+From 0.5.0, every release publishes the chart as an OCI artifact to the GitHub Container
+Registry, with the chart version and `appVersion` equal to the release, next to the three
+images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with build provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.4.1
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.4.1 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.5.0
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.5.0 --owner devaiops-labs
+gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.5.0 --owner devaiops-labs
 ```
 
-You can also install from a clone of this repository (`deploy/helm/vulnfleet`).
-
-1. Pick the images. From 0.3.0, every release publishes all three to the GitHub Container
-   Registry for `linux/amd64` and `linux/arm64`, scanned with Trivy and with build
-   provenance:
-
-   ```text
-   ghcr.io/devaiops-labs/vulnfleet-api:0.4.0
-   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.4.0
-   ghcr.io/devaiops-labs/vulnfleet-web:0.4.0
-   ```
-
-   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.4.0`)
-   for the values file, and check the provenance if you want
-   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.4.0 --owner devaiops-labs`).
-   To build your own instead:
-
-   ```bash
-   REGISTRY=registry.example.com/platform
-   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.4.0 .
-   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.4.0 .
-   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.4.0 .
-   for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-     docker push $REGISTRY/$image:0.4.0      # note each digest for the values file
-   done
-   ```
-
-2. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
+1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
    be decrypted without it.
 
    ```bash
@@ -263,17 +238,9 @@ You can also install from a clone of this repository (`deploy/helm/vulnfleet`).
      --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)"
    ```
 
-3. Write a values file (the smallest one that works):
+2. Write a values file. The smallest one that works:
 
    ```yaml
-   imageRegistry: ghcr.io/devaiops-labs # or your registry
-   api:
-     image: { tag: 0.4.0, digest: sha256:... }
-   web:
-     image: { tag: 0.4.0, digest: sha256:... }
-     trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
-   migrate:
-     image: { tag: 0.4.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -283,19 +250,41 @@ You can also install from a clone of this repository (`deploy/helm/vulnfleet`).
      className: nginx
      host: vulnfleet.example.com
      tls: { secretName: vulnfleet-tls }
+   ```
+
+   Images come from `ghcr.io/devaiops-labs` with the chart version as tag, so
+   `--version` picks the matching images. To pin them by digest or use your own registry,
+   set `imageRegistry` and `api.image.digest`, `web.image.digest`, and
+   `migrate.image.digest` (the tags stay optional).
+
+   With the [Gateway API](https://gateway-api.sigs.k8s.io/) instead of an Ingress, attach an
+   HTTPRoute to your Gateway (the host defaults to the one of `config.publicUrl`):
+
+   ```yaml
+   httpRoute:
+     enabled: true
+     parentRefs:
+       - { name: public, namespace: gateway-system, sectionName: https }
+   ```
+
+   NetworkPolicies are off by default. To deny all traffic except what Vulnfleet needs
+   (requires a CNI that enforces them), add:
+
+   ```yaml
    networkPolicy:
+     enabled: true
      database:
        to: [{ ipBlock: { cidr: 10.20.0.5/32 } }] # your PostgreSQL
      clusterApis:
        to: [{ ipBlock: { cidr: 10.30.0.0/16 } }] # API servers of the monitored clusters
    ```
 
-4. Install from the published chart (Helm 3.8 or later). The install notes print the
-   command that creates the first admin:
+3. Install (Helm 3.8 or later). The install notes print the command that creates the first
+   admin:
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.4.1 -n vulnfleet -f my-values.yaml
+     --version 0.5.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -304,8 +293,9 @@ You can also install from a clone of this repository (`deploy/helm/vulnfleet`).
    helm upgrade --install vulnfleet deploy/helm/vulnfleet -n vulnfleet -f my-values.yaml
    ```
 
-Every value, single sign-on, ServiceMonitor, PrometheusRule, HPA, and PDB are documented in
-[`deploy/helm/README.md`](deploy/helm/README.md).
+To build the images yourself, see [`deploy/helm/README.md`](deploy/helm/README.md#building-your-own-images).
+Every value, single sign-on, ServiceMonitor, PrometheusRule, HPA, and PDB are documented
+there.
 
 ## Registering a cluster
 
@@ -371,7 +361,8 @@ kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
 
 If the endpoint is private, the collector must run in a network that can reach it (same VPC,
 VPC peering, or Transit Gateway), and the cluster security group must allow HTTPS from the
-collector. Add the endpoint's CIDR to `networkPolicy.clusterApis.to`.
+collector. With the chart's NetworkPolicies on, add the endpoint's CIDR to
+`networkPolicy.clusterApis.to`.
 
 </details>
 
@@ -468,7 +459,7 @@ secret. **Test connection** reads the discovery document and checks the client I
 without saving; enabling single sign-on runs the same test and refuses settings that fail it.
 The client secret is encrypted with `TOKEN_ENCRYPTION_KEYS` and never shown again or returned
 by the API. `PUBLIC_URL` must be set, a private CA goes in `NODE_EXTRA_CA_CERTS`, and with the
-Helm chart the api needs `networkPolicy.oidc.to` to reach Keycloak.
+Helm chart and its NetworkPolicies on, the api needs `networkPolicy.oidc.to` to reach Keycloak.
 
 On the same page:
 
