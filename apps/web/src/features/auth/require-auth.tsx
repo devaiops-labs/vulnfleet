@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
-import { ApiError } from '@/lib/api';
 import { useCurrentUser } from './queries';
 
 /** Path of the login page that brings the user back here afterwards. */
@@ -23,10 +22,10 @@ export function RequireAuth({ children }: { children: ReactNode }) {
       </p>
     );
   }
+  if (me.data === null) {
+    return <Navigate to={loginPath(location.pathname, location.search)} replace />;
+  }
   if (me.isError) {
-    if (me.error instanceof ApiError && me.error.status === 401) {
-      return <Navigate to={loginPath(location.pathname, location.search)} replace />;
-    }
     return (
       <p
         role="alert"

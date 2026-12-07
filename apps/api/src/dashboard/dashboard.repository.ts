@@ -145,6 +145,18 @@ export interface ImageRow extends SeverityTotalsRow {
   scannedAt: Date | null;
 }
 
+export interface VulnerabilityListTotalsRow {
+  severity: Severity;
+  vulnerabilities: number;
+  fixable: number;
+  occurrences: number;
+}
+
+export interface ImageListTotalsRow extends SeverityTotalsRow {
+  images: number;
+  workloads: number;
+}
+
 export interface TrendRow extends SeverityTotalsRow {
   date: string;
 }
@@ -228,6 +240,30 @@ function findingConditions(
       OR f."reportId" IN (
         SELECT qr.id FROM vulnerability_reports qr JOIN images qi ON qi.id = qr."imageId"
         WHERE qr."resourceName" ILIKE ${pattern} OR qi.repository ILIKE ${pattern}))`);
+  }
+  return and(conditions);
+}
+
+/**
+ * Conditions over current reports r joined to images i, for the image list and its
+ * counters: an image matches when one of its reports in scope matches.
+ */
+function imageConditions(
+  scope: AccessScope,
+  filter: DashboardFilter & { imageId?: string | undefined },
+): Prisma.Sql {
+  const conditions = [visible(scope, 'r'), ...locationConditions('r', filter)];
+  if (filter.imageId) conditions.push(Prisma.sql`i.id = ${filter.imageId}::uuid`);
+  if (filter.severity && filter.severity.length > 0) {
+    const any = filter.severity.map((severity) => Prisma.sql`${SEVERITY_COLUMN[severity]} > 0`);
+    conditions.push(Prisma.sql`(${Prisma.join(any, ' OR ')})`);
+  }
+  if (filter.fixable === true) conditions.push(Prisma.sql`r."fixableCount" > 0`);
+  if (filter.fixable === false) conditions.push(Prisma.sql`r."findingCount" > r."fixableCount"`);
+  if (filter.q) {
+    const pattern = containsPattern(filter.q);
+    conditions.push(Prisma.sql`(i.repository ILIKE ${pattern} OR i.registry ILIKE ${pattern}
+      OR i.tag ILIKE ${pattern} OR r."resourceName" ILIKE ${pattern})`);
   }
   return and(conditions);
 }
@@ -543,6 +579,28 @@ export class DashboardRepository {
     return { rows: inOrder(ids, rows, (row) => row.id), total };
   }
 
+  /**
+   * Counters for every vulnerability matching the filters: each one once, under its most
+   * severe rating (MIN over the enum), as the list shows it.
+   */
+  async vulnerabilityListTotals(
+    scope: AccessScope,
+    filter: DashboardFilter,
+  ): Promise<VulnerabilityListTotalsRow[]> {
+    return this.prisma.$queryRaw<VulnerabilityListTotalsRow[]>`
+      SELECT v.severity, COUNT(*)::int AS vulnerabilities,
+             (COUNT(*) FILTER (WHERE v.fixable))::int AS fixable,
+             COALESCE(SUM(v.occurrences), 0)::int AS occurrences
+      FROM (
+        SELECT MIN(f.severity) AS severity, bool_or(f."hasFix") AS fixable,
+               COUNT(*) AS occurrences
+        FROM findings f
+        WHERE ${findingConditions(scope, filter)}
+        GROUP BY f."vulnerabilityId"
+      ) v
+      GROUP BY v.severity`;
+  }
+
   async vulnerabilityCatalog(id: string): Promise<VulnerabilityCatalogRow | null> {
     const [row] = await this.prisma.$queryRaw<VulnerabilityCatalogRow[]>`
       SELECT id, title, description, "primaryLink", "publishedAt", "lastModifiedAt"
@@ -587,20 +645,7 @@ export class DashboardRepository {
     scope: AccessScope,
     query: ImageListQuery & { imageId?: string },
   ): Promise<{ rows: ImageRow[]; total: number }> {
-    const conditions = [visible(scope, 'r'), ...locationConditions('r', query)];
-    if (query.imageId) conditions.push(Prisma.sql`i.id = ${query.imageId}::uuid`);
-    if (query.severity && query.severity.length > 0) {
-      const any = query.severity.map((severity) => Prisma.sql`${SEVERITY_COLUMN[severity]} > 0`);
-      conditions.push(Prisma.sql`(${Prisma.join(any, ' OR ')})`);
-    }
-    if (query.fixable === true) conditions.push(Prisma.sql`r."fixableCount" > 0`);
-    if (query.fixable === false) conditions.push(Prisma.sql`r."findingCount" > r."fixableCount"`);
-    if (query.q) {
-      const pattern = containsPattern(query.q);
-      conditions.push(Prisma.sql`(i.repository ILIKE ${pattern} OR i.registry ILIKE ${pattern}
-        OR i.tag ILIKE ${pattern} OR r."resourceName" ILIKE ${pattern})`);
-    }
-    const where = and(conditions);
+    const where = imageConditions(scope, query);
     const order = orderBy(
       query.sort,
       {
@@ -635,6 +680,33 @@ export class DashboardRepository {
         WHERE ${where}`,
     ]);
     return { rows, total: count[0]?.total ?? 0 };
+  }
+
+  /**
+   * Counters for every image matching the filters: images, workloads (current reports),
+   * and the vulnerabilities in those reports. Unique CVEs are counted, never summed.
+   */
+  async imageListTotals(
+    scope: AccessScope,
+    filter: DashboardFilter,
+  ): Promise<{ totals: ImageListTotalsRow | undefined; unique: number }> {
+    const where = imageConditions(scope, filter);
+    const [totals, unique] = await Promise.all([
+      this.prisma.$queryRaw<ImageListTotalsRow[]>`
+        SELECT COUNT(DISTINCT r."imageId")::int AS images, COUNT(*)::int AS workloads,
+               ${SEVERITY_SUMS}
+        FROM vulnerability_reports r JOIN images i ON i.id = r."imageId"
+        WHERE ${where}`,
+      this.prisma.$queryRaw<{ total: number }[]>`
+        SELECT COUNT(*)::int AS total FROM (
+          SELECT DISTINCT f."vulnerabilityId"
+          FROM findings f
+          WHERE ${visible(scope, 'f')} AND f."reportId" IN (
+            SELECT r.id FROM vulnerability_reports r JOIN images i ON i.id = r."imageId"
+            WHERE ${where})
+        ) d`,
+    ]);
+    return { totals: totals[0], unique: unique[0]?.total ?? 0 };
   }
 
   async uniqueVulnerabilitiesByImage(

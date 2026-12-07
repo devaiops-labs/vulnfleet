@@ -7,6 +7,8 @@ import {
   BRANDING_ASSET_MAX_BYTES,
   BRANDING_ASSET_MAX_PIXELS,
   contrastRatio,
+  defaultFooterText,
+  footerTextOf,
   DARK_BACKGROUND,
   LIGHT_BACKGROUND,
   MIN_ACCENT_CONTRAST,
@@ -52,6 +54,8 @@ interface Draft {
   accentColor: string;
   defaultTheme: ThemePreference;
   loginMessage: string;
+  footerText: string;
+  showFooter: boolean;
 }
 
 function draftFrom(branding: BrandingDto): Draft {
@@ -62,6 +66,8 @@ function draftFrom(branding: BrandingDto): Draft {
     accentColor: branding.accentColor ?? DEFAULT_ACCENT,
     defaultTheme: branding.defaultTheme,
     loginMessage: branding.loginMessage ?? '',
+    footerText: branding.footerText ?? '',
+    showFooter: branding.showFooter,
   };
 }
 
@@ -72,6 +78,8 @@ function toInput(draft: Draft): UpdateBrandingInput {
     accentColor: draft.useAccent ? draft.accentColor.toLowerCase() : null,
     defaultTheme: draft.defaultTheme,
     loginMessage: draft.loginMessage.trim() === '' ? null : draft.loginMessage,
+    footerText: draft.footerText.trim() === '' ? null : draft.footerText.trim(),
+    showFooter: draft.showFooter,
   };
 }
 
@@ -121,6 +129,8 @@ export function AdminBrandingPage() {
     accentForeground: input.accentColor ? accentForeground(input.accentColor) : null,
     defaultTheme: draft.defaultTheme,
     loginMessage: input.loginMessage,
+    footerText: input.footerText,
+    showFooter: input.showFooter,
   };
 
   return (
@@ -183,6 +193,36 @@ export function AdminBrandingPage() {
                   value={draft.loginMessage}
                   onChange={(event) => {
                     set('loginMessage', event.target.value);
+                  }}
+                />
+              )}
+            </Field>
+
+            <h2 className="mt-2 text-lg font-semibold">Footer</h2>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={draft.showFooter}
+                onChange={(event) => {
+                  set('showFooter', event.target.checked);
+                }}
+              />
+              Show a footer at the bottom of every page
+            </label>
+            <Field
+              label="Footer text"
+              hint={`Optional, up to 200 characters of plain text. Empty: "${defaultFooterText(draft.productName.trim() || BRAND.name)}"`}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  maxLength={200}
+                  disabled={!draft.showFooter}
+                  placeholder={defaultFooterText(draft.productName.trim() || BRAND.name)}
+                  value={draft.footerText}
+                  onChange={(event) => {
+                    set('footerText', event.target.value);
                   }}
                 />
               )}
@@ -560,6 +600,14 @@ function BrandingPreview({ branding }: { branding: BrandingDto }) {
             <span className={cn(buttonVariants({ size: 'sm' }), 'w-full')}>Sign in</span>
           </div>
         </div>
+        {footerTextOf(branding) && (
+          <p
+            data-testid="preview-footer"
+            className="border-t px-3 py-2 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            {footerTextOf(branding)}
+          </p>
+        )}
       </div>
     </section>
   );

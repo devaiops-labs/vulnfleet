@@ -442,6 +442,8 @@ model Branding {
   accentColor  String? // "#rrggbb", contrast-checked on write
   defaultTheme String? // "system" | "light" | "dark"
   loginMessage String?
+  footerText   String? // null = the built-in footer
+  showFooter   Boolean  @default(true)
   updatedAt    DateTime @updatedAt
   updatedById  String?  @db.Uuid
 

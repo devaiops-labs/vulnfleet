@@ -4,11 +4,13 @@ import {
   filterOptionsSchema,
   findingListSchema,
   imageListSchema,
+  imageListTotalsSchema,
   imageSummarySchema,
   overviewSchema,
   trendSchema,
   vulnerabilityDetailSchema,
   vulnerabilityListSchema,
+  vulnerabilityListTotalsSchema,
 } from '@vulnfleet/shared';
 import { fetchJson, toQueryString } from '@/lib/api';
 import type { ListParams } from './use-list-params';
@@ -24,6 +26,48 @@ const listQuery = (params: ListParams, extra: Record<string, string | undefined>
     sort: params.sort,
     ...extra,
   });
+
+/** The filters of a list without its page and sort: what its counters depend on. */
+function filterOf(params: ListParams) {
+  return {
+    clusterId: params.clusterId,
+    namespace: params.namespace,
+    severity: params.severity,
+    fixable: params.fixable,
+    q: params.q,
+  };
+}
+
+/**
+ * Counters of every vulnerability matching the filters. Turning pages or sorting does not
+ * refetch them; while new filters load, the previous numbers stay on screen.
+ */
+export function useVulnerabilityTotals(params: ListParams) {
+  const filter = filterOf(params);
+  return useQuery({
+    queryKey: ['vulnerabilities', 'totals', filter],
+    queryFn: ({ signal }) =>
+      fetchJson(
+        `/api/v1/vulnerabilities/totals${toQueryString(filter)}`,
+        vulnerabilityListTotalsSchema,
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Counters of every image matching the filters and the vulnerabilities they carry. */
+export function useImageTotals(params: ListParams) {
+  const filter = filterOf(params);
+  return useQuery({
+    queryKey: ['images', 'totals', filter],
+    queryFn: ({ signal }) =>
+      fetchJson(`/api/v1/images/totals${toQueryString(filter)}`, imageListTotalsSchema, {
+        signal,
+      }),
+    placeholderData: keepPreviousData,
+  });
+}
 
 /** The whole fleet in scope, or one cluster with clusterId. */
 export function useOverview(clusterId?: string) {

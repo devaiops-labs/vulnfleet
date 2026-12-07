@@ -5,10 +5,13 @@ import {
   filterOptionsSchema,
   findingListSchema,
   imageListSchema,
+  imageListTotalsSchema,
   overviewSchema,
   trendSchema,
   vulnerabilityDetailSchema,
   vulnerabilityListSchema,
+  vulnerabilityListTotalsSchema,
+  type VulnerabilityListTotals,
 } from '@vulnfleet/shared';
 import { createTestCollector, type TestCollector } from '../helpers/collector.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
@@ -185,6 +188,69 @@ describe('dashboard API and AccessScope', () => {
       expect(images.items[0]?.totals.bySeverity.CRITICAL).toBeGreaterThan(0);
     });
 
+    it('counts every vulnerability matching the filters, not just one page', async () => {
+      const totals = vulnerabilityListTotalsSchema.parse(
+        (await get('/api/v1/vulnerabilities/totals').expect(200)).body,
+      );
+      // Same 9 unique vulnerabilities and 17 findings as the overview.
+      expect(totals).toMatchObject({ uniqueVulnerabilities: 9, occurrences: 17 });
+      const sum = (t: VulnerabilityListTotals) =>
+        Object.values(t.bySeverity).reduce((a, b) => a + b, 0);
+      expect(sum(totals)).toBe(9);
+
+      // Agrees with the list for the same filters, whatever the page size.
+      for (const filter of [
+        '',
+        `clusterId=${alpha}&severity=CRITICAL,HIGH`,
+        'q=openssl',
+        'fixable=true',
+      ]) {
+        const list = vulnerabilityListSchema.parse(
+          (await get(`/api/v1/vulnerabilities?pageSize=200&${filter}`).expect(200)).body,
+        );
+        const filtered = vulnerabilityListTotalsSchema.parse(
+          (await get(`/api/v1/vulnerabilities/totals?${filter}&page=3&sort=id`).expect(200)).body,
+        );
+        expect(filtered.uniqueVulnerabilities).toBe(list.total);
+        expect(sum(filtered)).toBe(list.total);
+        expect(filtered.occurrences).toBe(list.items.reduce((a, v) => a + v.occurrences, 0));
+        expect(filtered.fixable).toBe(list.items.filter((v) => v.fixable).length);
+        for (const severity of ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'] as const) {
+          expect(filtered.bySeverity[severity]).toBe(
+            list.items.filter((v) => v.severity === severity).length,
+          );
+        }
+      }
+      await get('/api/v1/vulnerabilities/totals?severity=EXTREME').expect(400);
+    });
+
+    it('counts every image matching the filters and the vulnerabilities they carry', async () => {
+      const totals = imageListTotalsSchema.parse(
+        (await get('/api/v1/images/totals').expect(200)).body,
+      );
+      const list = imageListSchema.parse(
+        (await get('/api/v1/images?pageSize=200').expect(200)).body,
+      );
+      expect(totals.images).toBe(list.total);
+      expect(totals.workloads).toBe(8);
+      expect(totals.totals).toMatchObject({ occurrences: 17, uniqueVulnerabilities: 9 });
+      expect(totals.totals.occurrences).toBe(
+        list.items.reduce((a, i) => a + i.totals.occurrences, 0),
+      );
+
+      const payments = imageListTotalsSchema.parse(
+        (await get('/api/v1/images/totals?q=payments-api&page=2').expect(200)).body,
+      );
+      expect(payments).toMatchObject({ images: 1, workloads: 3 });
+      expect(payments.totals.uniqueVulnerabilities).toBe(4);
+
+      const none = imageListTotalsSchema.parse(
+        (await get('/api/v1/images/totals?q=no-such-image').expect(200)).body,
+      );
+      expect(none).toMatchObject({ images: 0, workloads: 0 });
+      expect(none.totals).toMatchObject({ occurrences: 0, uniqueVulnerabilities: 0, fixable: 0 });
+    });
+
     it('returns daily trend points from the snapshots', async () => {
       const trend = trendSchema.parse(
         (await get(`/api/v1/trends?clusterId=${alpha}&days=7`).expect(200)).body,
@@ -334,6 +400,32 @@ describe('dashboard API and AccessScope', () => {
       expect(rows.every((row) => row.startsWith('alpha,payments,'))).toBe(true);
     });
 
+    it('scopes the vulnerability and image counters', async () => {
+      const vulns = vulnerabilityListTotalsSchema.parse(
+        (await get('/api/v1/vulnerabilities/totals', paymentsOnly()).expect(200)).body,
+      );
+      expect(vulns).toMatchObject({ uniqueVulnerabilities: 4, occurrences: 6 });
+      const images = imageListTotalsSchema.parse(
+        (await get('/api/v1/images/totals', paymentsOnly()).expect(200)).body,
+      );
+      expect(images).toMatchObject({ images: 1, workloads: 2 });
+      expect(images.totals).toMatchObject({ occurrences: 6, uniqueVulnerabilities: 4 });
+
+      // Out-of-scope filters count nothing, rather than confirming that the data exists.
+      for (const query of [`clusterId=${bravo}`, 'namespace=shop', 'namespace=', 'q=GHSA']) {
+        expect(
+          vulnerabilityListTotalsSchema.parse(
+            (await get(`/api/v1/vulnerabilities/totals?${query}`, paymentsOnly()).expect(200)).body,
+          ),
+        ).toMatchObject({ uniqueVulnerabilities: 0, occurrences: 0, fixable: 0 });
+        expect(
+          imageListTotalsSchema.parse(
+            (await get(`/api/v1/images/totals?${query}`, paymentsOnly()).expect(200)).body,
+          ),
+        ).toMatchObject({ images: 0, workloads: 0, totals: { occurrences: 0 } });
+      }
+    });
+
     it('shows cluster-scoped reports only with a whole-cluster grant', async () => {
       const whole = overviewSchema.parse(
         (await get('/api/v1/overview', as(bravo)).expect(200)).body,
@@ -360,6 +452,14 @@ describe('dashboard API and AccessScope', () => {
         expect(overview.totals.occurrences).toBe(0);
         expect((await get('/api/v1/findings', headers).expect(200)).body).toMatchObject({
           total: 0,
+        });
+        expect(
+          (await get('/api/v1/vulnerabilities/totals', headers).expect(200)).body,
+        ).toMatchObject({ uniqueVulnerabilities: 0, occurrences: 0 });
+        expect((await get('/api/v1/images/totals', headers).expect(200)).body).toMatchObject({
+          images: 0,
+          workloads: 0,
+          totals: { occurrences: 0, uniqueVulnerabilities: 0 },
         });
       }
     });

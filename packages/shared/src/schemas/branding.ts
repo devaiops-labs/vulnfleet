@@ -112,6 +112,10 @@ export const updateBrandingSchema = z.object({
     // eslint-disable-next-line no-control-regex
     .regex(/^[^\u0000-\u0009\u000b-\u001f\u007f]*$/, 'Must be plain text')
     .nullable(),
+  /** Footer of every page, as plain text. null or '' = the built-in footer. */
+  footerText: singleLine(200).nullable().default(null),
+  /** False hides the footer on every page. */
+  showFooter: z.boolean().default(true),
 });
 export type UpdateBrandingInput = z.infer<typeof updateBrandingSchema>;
 
@@ -123,6 +127,9 @@ export const brandingSchema = z.object({
   accentForeground: z.string().nullable(),
   defaultTheme: themePreferenceSchema,
   loginMessage: z.string().nullable(),
+  /** Custom footer text; null = the built-in footer (defaultFooterText). */
+  footerText: z.string().nullable(),
+  showFooter: z.boolean(),
   /** Same-origin URLs, versioned by content hash; null when not set. */
   logoLightUrl: z.string().nullable(),
   logoDarkUrl: z.string().nullable(),
@@ -140,9 +147,28 @@ export const DEFAULT_BRANDING: Readonly<BrandingDto> = Object.freeze({
   accentForeground: null,
   defaultTheme: 'system',
   loginMessage: null,
+  footerText: null,
+  showFooter: true,
   logoLightUrl: null,
   logoDarkUrl: null,
   faviconUrl: null,
   customized: false,
   updatedAt: null,
 });
+
+/**
+ * The built-in footer: that the product is not affiliated with Aqua Security, and "Powered
+ * by Vulnfleet" once the installation is renamed.
+ */
+export function defaultFooterText(productName: string): string {
+  const notice = `${BRAND.name} is not affiliated with Aqua Security.`;
+  return productName === BRAND.name ? notice : `Powered by ${BRAND.name}. ${notice}`;
+}
+
+/** The footer to show, or null when it is hidden. */
+export function footerTextOf(
+  branding: Pick<BrandingDto, 'productName' | 'footerText' | 'showFooter'>,
+): string | null {
+  if (!branding.showFooter) return null;
+  return branding.footerText ?? defaultFooterText(branding.productName);
+}

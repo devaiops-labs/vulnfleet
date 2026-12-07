@@ -20,6 +20,15 @@ export const SEVERITY_COLOR: Record<Severity, string> = {
   UNKNOWN: 'var(--sev-unknown)',
 };
 
+/** Text color printed on a block of each severity color (index.css). */
+export const SEVERITY_INK: Record<Severity, string> = {
+  CRITICAL: 'var(--sev-critical-ink)',
+  HIGH: 'var(--sev-high-ink)',
+  MEDIUM: 'var(--sev-medium-ink)',
+  LOW: 'var(--sev-low-ink)',
+  UNKNOWN: 'var(--sev-unknown-ink)',
+};
+
 export function severityTotal(counts: SeverityCounts): number {
   return SEVERITIES.reduce((sum, severity) => sum + counts[severity], 0);
 }

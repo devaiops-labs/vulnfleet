@@ -19,7 +19,7 @@ Use `vulnfleet` for the repository, package scope (`@vulnfleet/*`), container im
 
 Show the name and tagline on the login screen and in the README, and the name in the application header (with the tagline where space allows). Define both in a single shared constant. Vulnfleet is not affiliated with Aqua Security: state this in the README and do not use Trivy or Aqua logos.
 
-These are the defaults. Platform admins can rebrand an installation on the System > Settings > Branding page (product name, tagline, sign-in message, accent color, default theme, logos, favicon; `docs/adr/0012`). Code reads the effective branding (`useBranding()` in the web, `BrandingService` in the api), never `BRAND` directly, except for defaults and for the "Powered by Vulnfleet" footer that stays on rebranded installations. Uploaded images are raster only (PNG, JPEG, WebP; PNG or ICO for the favicon), typed from their bytes; SVG is refused.
+These are the defaults. Platform admins can rebrand an installation on the System > Settings > Branding page (product name, tagline, sign-in message, footer text or no footer, accent color, default theme, logos, favicon; `docs/adr/0012`). Code reads the effective branding (`useBranding()` in the web, `BrandingService` in the api), never `BRAND` directly, except for defaults (the default footer is `defaultFooterText()`; show the footer with `footerTextOf()`). Uploaded images are raster only (PNG, JPEG, WebP; PNG or ICO for the favicon), typed from their bytes; SVG is refused.
 
 ## Language
 
@@ -201,16 +201,18 @@ Rules (mandatory):
 
 Screens:
 
-- Overview: totals by severity, vulnerabilities with an available fix, trend, ranking of clusters, namespaces, and images, and sync status
+- Overview: total exposure with its 7- and 30-day change, totals by severity, vulnerabilities with an available fix, trend, ranking of clusters, namespaces, and images, and sync status. Changes come from the daily snapshots and are only shown when the history covers them.
 - Cluster, namespace, workload/image
 - CVE search: where it appears
 - Vulnerability list with filters (severity, fix available, package, image) and CSV export
+- Vulnerabilities and Images pages show counters for the filters in use (`/vulnerabilities/totals`, `/images/totals`), never computed from one page
 - System (platform admins only; one main-menu entry with a side menu): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions, Single sign on). Routes live under `/system`; `/admin/...` redirects there.
 
 Rules:
 
 - Filters are reflected in the URL.
 - Every state is handled: loading, empty, error, forbidden, and stale data.
+- The signed-in user (`useCurrentUser`) is `null` when nobody is signed in, never an error. A 401 from any request while signed in ends the session in the browser (`query-client.ts`); do not add another redirect on 401 elsewhere.
 - Always distinguish "occurrences" from "unique CVEs" in labels and queries.
 - Severity is never conveyed by color alone. Support light and dark themes.
 - Show only counted severities (`useCountedSeverities()`) in tiles, legends, columns, charts, and filters.

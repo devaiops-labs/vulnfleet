@@ -3,6 +3,7 @@ import { formatNumber } from '@/lib/format';
 import {
   SEVERITIES,
   SEVERITY_COLOR,
+  SEVERITY_INK,
   SEVERITY_LABEL,
   severityTotal,
   type Severity,
@@ -128,5 +129,74 @@ export function SeverityHeaderCells() {
         </th>
       ))}
     </>
+  );
+}
+
+const shareFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+/** Share of a total as a whole percentage ("<1%" for a small non-zero part). */
+export function formatShare(part: number, total: number): string {
+  if (total <= 0 || part <= 0) return '0%';
+  const percent = (part / total) * 100;
+  return percent < 1 ? '<1%' : `${shareFormat.format(percent)}%`;
+}
+
+/**
+ * The tall segmented bar (28px): one block per severity, its share printed inside when
+ * the block is wide enough. The legend below names every part and carries the numbers.
+ */
+export function SeverityShareBar({ counts }: { counts: SeverityCounts }) {
+  const counted = useCountedSeverities();
+  const total = severityTotal(counts);
+  const present = counted.filter((severity) => counts[severity] > 0);
+  const summary = counted
+    .map(
+      (s) => `${SEVERITY_LABEL[s]} ${formatNumber(counts[s])} (${formatShare(counts[s], total)})`,
+    )
+    .join(', ');
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div
+        role="img"
+        aria-label={total === 0 ? 'No vulnerabilities' : summary}
+        className="flex h-7 w-full gap-[2px] overflow-hidden rounded-[4px] bg-muted"
+      >
+        {present.map((severity) => {
+          const share = counts[severity] / total;
+          return (
+            <div
+              key={severity}
+              data-severity-mark
+              title={`${SEVERITY_LABEL[severity]}: ${formatNumber(counts[severity])} (${formatShare(counts[severity], total)})`}
+              className="flex h-full items-center rounded-[4px] px-2 text-xs font-semibold"
+              style={{
+                width: `${share * 100}%`,
+                minWidth: '4px',
+                backgroundColor: SEVERITY_COLOR[severity],
+                color: SEVERITY_INK[severity],
+              }}
+            >
+              {share >= 0.08 && <span aria-hidden>{formatShare(counts[severity], total)}</span>}
+            </div>
+          );
+        })}
+      </div>
+      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+        {counted.map((severity) => (
+          <li key={severity} className="inline-flex items-center gap-1.5">
+            <span
+              data-severity-mark
+              aria-hidden
+              className="size-2 rounded-sm"
+              style={{ backgroundColor: SEVERITY_COLOR[severity] }}
+            />
+            <span>{SEVERITY_LABEL[severity]}</span>
+            <span className="font-medium text-foreground tabular-nums">
+              {formatNumber(counts[severity])}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

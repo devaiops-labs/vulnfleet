@@ -9,11 +9,16 @@ import {
   filterOptionsSchema,
   findingListSchema,
   imageListSchema,
+  imageListTotalsSchema,
   overviewSchema,
   trendSchema,
   vulnerabilityDetailSchema,
   vulnerabilityListSchema,
+  vulnerabilityListTotalsSchema,
   type ClusterDashboard,
+  type DashboardFilter,
+  type ImageListTotals,
+  type VulnerabilityListTotals,
   type ClusterSummary,
   type FilterOptions,
   type FindingDto,
@@ -270,6 +275,36 @@ export class DashboardService {
       lastModifiedAt: catalog.lastModifiedAt?.toISOString() ?? null,
       affected,
       affectedPackages,
+    });
+  }
+
+  async vulnerabilityListTotals(
+    scope: AccessScope,
+    filter: DashboardFilter,
+  ): Promise<VulnerabilityListTotals> {
+    const rows = await this.repository.vulnerabilityListTotals(scope, filter);
+    const bySeverity = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    let fixable = 0;
+    let occurrences = 0;
+    for (const row of rows) {
+      bySeverity[row.severity] += row.vulnerabilities;
+      fixable += row.fixable;
+      occurrences += row.occurrences;
+    }
+    return vulnerabilityListTotalsSchema.parse({
+      uniqueVulnerabilities: Object.values(bySeverity).reduce((sum, n) => sum + n, 0),
+      bySeverity,
+      fixable,
+      occurrences,
+    });
+  }
+
+  async imageListTotals(scope: AccessScope, filter: DashboardFilter): Promise<ImageListTotals> {
+    const { totals: row, unique } = await this.repository.imageListTotals(scope, filter);
+    return imageListTotalsSchema.parse({
+      images: row?.images ?? 0,
+      workloads: row?.workloads ?? 0,
+      totals: totals(row, unique),
     });
   }
 

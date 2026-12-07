@@ -2,6 +2,12 @@ import { Controller, Get, Inject, Param, Query, Req, Res } from '@nestjs/common'
 import { ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   clusterDashboardSchema,
+  dashboardFilterSchema,
+  imageListTotalsSchema,
+  vulnerabilityListTotalsSchema,
+  type DashboardFilter,
+  type ImageListTotals,
+  type VulnerabilityListTotals,
   filterOptionsSchema,
   findingExportQuerySchema,
   findingListQuerySchema,
@@ -194,6 +200,17 @@ export class DashboardController {
     return this.dashboard.vulnerabilities(await this.access.resolve(principal), query);
   }
 
+  // Declared before vulnerabilities/:id, which would otherwise take "totals" as an id.
+  @Get('vulnerabilities/totals')
+  @ApiOperation({ summary: 'Counters of every vulnerability matching the filters, in scope' })
+  @ApiResponse({ status: 200, schema: openApiSchema(vulnerabilityListTotalsSchema) })
+  async vulnerabilityTotals(
+    @Query(zod(dashboardFilterSchema)) filter: DashboardFilter,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<VulnerabilityListTotals> {
+    return this.dashboard.vulnerabilityListTotals(await this.access.resolve(principal), filter);
+  }
+
   @Get('vulnerabilities/:id')
   @ApiOperation({ summary: 'A vulnerability and where it occurs, in scope' })
   @ApiResponse({ status: 200, schema: openApiSchema(vulnerabilityDetailSchema) })
@@ -212,6 +229,16 @@ export class DashboardController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<Paginated<ImageSummary>> {
     return this.dashboard.images(await this.access.resolve(principal), query);
+  }
+
+  @Get('images/totals')
+  @ApiOperation({ summary: 'Counters of every image matching the filters, in scope' })
+  @ApiResponse({ status: 200, schema: openApiSchema(imageListTotalsSchema) })
+  async imageTotals(
+    @Query(zod(dashboardFilterSchema)) filter: DashboardFilter,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<ImageListTotals> {
+    return this.dashboard.imageListTotals(await this.access.resolve(principal), filter);
   }
 
   @Get('images/:id')

@@ -5,7 +5,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 
 export type BrandingFields = Pick<
   Branding,
-  'productName' | 'tagline' | 'accentColor' | 'defaultTheme' | 'loginMessage'
+  | 'productName'
+  | 'tagline'
+  | 'accentColor'
+  | 'defaultTheme'
+  | 'loginMessage'
+  | 'footerText'
+  | 'showFooter'
 >;
 export type AssetMeta = Omit<BrandingAsset, 'data'>;
 

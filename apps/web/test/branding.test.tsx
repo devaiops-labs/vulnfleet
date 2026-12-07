@@ -107,3 +107,82 @@ describe('branding page', () => {
     });
   });
 });
+
+describe('footer', () => {
+  const dashboard = {
+    '/api/v1/overview': {
+      totals: {
+        occurrences: 0,
+        uniqueVulnerabilities: 0,
+        fixable: 0,
+        bySeverity: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 },
+      },
+      reports: 0,
+      images: 0,
+      clusters: [],
+      topNamespaces: [],
+    },
+  };
+
+  it('shows the built-in footer by default, with "Powered by" once renamed', async () => {
+    mockApi({ ...dashboard, '/api/v1/branding': DEFAULT_BRANDING });
+    renderRoute('/');
+    expect(await screen.findByTestId('app-footer')).toHaveTextContent(
+      `${BRAND.name} is not affiliated with Aqua Security.`,
+    );
+  });
+
+  it('shows the custom footer text as plain text', async () => {
+    mockApi({
+      ...dashboard,
+      '/api/v1/branding': { ...custom, footerText: '© Acme <b>Corp</b> · Internal use only' },
+    });
+    renderRoute('/');
+    await waitFor(() => {
+      expect(screen.getByTestId('app-footer')).toHaveTextContent(
+        '© Acme <b>Corp</b> · Internal use only',
+      );
+    });
+    expect(screen.getByTestId('app-footer').querySelector('b')).toBeNull();
+  });
+
+  it('hides the footer when the branding turns it off', async () => {
+    mockApi({ ...dashboard, '/api/v1/branding': { ...custom, showFooter: false } });
+    renderRoute('/');
+    await screen.findByText('Acme Security');
+    await waitFor(() => {
+      expect(screen.queryByTestId('app-footer')).not.toBeInTheDocument();
+    });
+  });
+
+  it('edits, previews, and saves the footer on the branding page', async () => {
+    const bodies: unknown[] = [];
+    mockApi({
+      '/api/v1/branding': DEFAULT_BRANDING,
+      '/api/v1/admin/branding': () => ({ body: DEFAULT_BRANDING }),
+    });
+    const fetchSpy = globalThis.fetch as unknown as { mock: { calls: [string, RequestInit?][] } };
+    renderRoute('/system/settings/branding');
+    const form = await screen.findByRole('form', { name: 'Branding settings' });
+    const preview = screen.getByTestId('branding-preview');
+    expect(within(preview).getByTestId('preview-footer')).toHaveTextContent(
+      'not affiliated with Aqua Security',
+    );
+    const text = within(form).getByLabelText('Footer text');
+    await userEvent.type(text, '© Acme Corp');
+    expect(within(preview).getByTestId('preview-footer')).toHaveTextContent('© Acme Corp');
+
+    await userEvent.click(within(form).getByLabelText(/Show a footer/));
+    expect(within(preview).queryByTestId('preview-footer')).not.toBeInTheDocument();
+    expect(text).toBeDisabled();
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      for (const [url, init] of fetchSpy.mock.calls)
+        if (url === '/api/v1/admin/branding' && init?.method === 'PUT')
+          bodies.push(JSON.parse(init.body as string));
+      expect(bodies).toHaveLength(1);
+    });
+    expect(bodies[0]).toMatchObject({ footerText: '© Acme Corp', showFooter: false });
+  });
+});

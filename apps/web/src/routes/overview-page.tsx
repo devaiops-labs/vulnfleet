@@ -1,17 +1,16 @@
 import { Link, useSearchParams } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
-import { SeverityBar, SeverityCells, SeverityHeaderCells } from '@/components/dashboard/severity';
-import { StatTile } from '@/components/dashboard/stat-tile';
-import { DataTable, rowClass, Td, Th, theadClass } from '@/components/dashboard/table';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Panel } from '@/components/dashboard/panel';
+import { formatShare, SeverityCells, SeverityHeaderCells } from '@/components/dashboard/severity';
+import { Card, CardContent } from '@/components/ui/card';
+import { ExposurePanels, KeyFigures } from '@/features/dashboard/overview-board';
 import { useBranding } from '@/features/branding/branding';
 import { useFilterOptions, useOverview } from '@/features/dashboard/queries';
 import { TopImages, TopNamespaces } from '@/features/dashboard/rankings';
 import { SeverityTrend } from '@/features/dashboard/severity-trend';
 import { SyncStatus } from '@/features/dashboard/sync-status';
-import { SystemStatusCard } from '@/features/system/system-status-card';
 import { useCurrentUser } from '@/features/auth/queries';
-import { useCountedSeverities, useVulnerabilitySettings } from '@/features/settings/queries';
+import { useVulnerabilitySettings } from '@/features/settings/queries';
 import { formatNumber } from '@/lib/format';
 import { SEVERITY_LABEL } from '@/lib/severity';
 
@@ -38,6 +37,21 @@ function CountingNote() {
         </Link>
       )}
     </p>
+  );
+}
+
+/** A cluster's part of the occurrences in view, as a thin bar and a percentage. */
+function ShareMeter({ part, total }: { part: number; total: number }) {
+  const ratio = total > 0 ? part / total : 0;
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+        <div className="h-full rounded-full bg-series-1" style={{ width: `${ratio * 100}%` }} />
+      </div>
+      <span className="w-10 text-right text-xs text-muted-foreground tabular-nums">
+        {formatShare(part, total)}
+      </span>
+    </div>
   );
 }
 
@@ -86,8 +100,6 @@ export function OverviewPage() {
   const options = useFilterOptions();
   const selected = options.data?.clusters.find((cluster) => cluster.id === clusterId);
   const branding = useBranding();
-  // The most severe counted severity (Critical unless an admin left it out).
-  const topSeverity = useCountedSeverities()[0] ?? 'CRITICAL';
   const pickCluster = (id: string | undefined) => {
     setSearch(
       (current) => {
@@ -124,94 +136,92 @@ export function OverviewPage() {
             </Card>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <StatTile
-                  label="Occurrences"
-                  value={overview.totals.occurrences}
-                  hint={`${formatNumber(overview.reports)} reports, ${formatNumber(overview.images)} images`}
+              <ExposurePanels overview={overview} clusterId={clusterId} />
+              <KeyFigures overview={overview} clusterId={clusterId} />
+              <Panel title="Trends" meta="Daily snapshots, UTC">
+                <SeverityTrend {...(clusterId ? { clusterId } : {})} />
+              </Panel>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <TopNamespaces
+                  namespaces={overview.topNamespaces}
+                  total={overview.totals.occurrences}
                 />
-                <StatTile
-                  label="Unique vulnerabilities"
-                  value={overview.totals.uniqueVulnerabilities}
-                />
-                <StatTile
-                  label={`${SEVERITY_LABEL[topSeverity]} occurrences`}
-                  value={overview.totals.bySeverity[topSeverity]}
-                />
-                <StatTile
-                  label="Fix available"
-                  value={overview.totals.fixable}
-                  hint="Occurrences with a fixed version"
+                <TopImages
+                  {...(clusterId ? { clusterId } : {})}
+                  total={overview.totals.occurrences}
                 />
               </div>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Occurrences by severity</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <SeverityBar counts={overview.totals.bySeverity} />
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>Trends</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <SeverityTrend {...(clusterId ? { clusterId } : {})} />
-                </CardContent>
-              </Card>
-              <div className="grid gap-6 lg:grid-cols-2">
-                <TopNamespaces namespaces={overview.topNamespaces} />
-                <TopImages {...(clusterId ? { clusterId } : {})} />
-              </div>
-              <section className="flex flex-col gap-3" aria-labelledby="clusters-heading">
-                <h2 id="clusters-heading" className="text-lg font-semibold">
-                  Clusters
-                </h2>
-                <DataTable>
-                  <thead className={theadClass}>
-                    <tr>
-                      <Th>Cluster</Th>
-                      <Th>Data</Th>
-                      <Th className="text-right">Namespaces</Th>
-                      <SeverityHeaderCells />
-                      <Th className="text-right">Unique</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overview.clusters.map((cluster) => (
-                      <tr key={cluster.id} className={rowClass}>
-                        <Td>
-                          <Link
-                            to={`/clusters/${cluster.id}`}
-                            className="font-medium hover:underline"
-                          >
-                            {cluster.displayName}
-                          </Link>
-                          <div className="text-xs text-muted-foreground">{cluster.name}</div>
-                        </Td>
-                        <Td>
-                          <SyncStatus cluster={cluster} />
-                        </Td>
-                        <Td className="text-right tabular-nums">
-                          {formatNumber(cluster.namespaces)}
-                        </Td>
-                        <SeverityCells counts={cluster.totals.bySeverity} />
-                        <Td className="text-right tabular-nums">
-                          {formatNumber(cluster.totals.uniqueVulnerabilities)}
-                        </Td>
+              <Panel
+                title="Clusters"
+                meta={`${formatNumber(overview.clusters.length)} in view`}
+                bodyClassName="p-0"
+              >
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-[11px] tracking-[0.06em] text-muted-foreground uppercase">
+                        <th scope="col" className="px-4 py-2 text-left font-medium">
+                          Cluster
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">
+                          Data
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Namespaces
+                        </th>
+                        <SeverityHeaderCells />
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Occurrences
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Unique
+                        </th>
+                        <th scope="col" className="w-48 px-4 py-2 text-left font-medium">
+                          Share of exposure
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </DataTable>
-              </section>
+                    </thead>
+                    <tbody>
+                      {overview.clusters.map((cluster) => (
+                        <tr key={cluster.id} className="border-b last:border-b-0 hover:bg-muted/40">
+                          <td className="px-4 py-2.5 align-top">
+                            <Link
+                              to={`/clusters/${cluster.id}`}
+                              className="font-medium hover:underline"
+                            >
+                              {cluster.displayName}
+                            </Link>
+                            <div className="text-xs text-muted-foreground">{cluster.name}</div>
+                          </td>
+                          <td className="px-3 py-2.5 align-top">
+                            <SyncStatus cluster={cluster} />
+                          </td>
+                          <td className="px-3 py-2.5 text-right align-top tabular-nums">
+                            {formatNumber(cluster.namespaces)}
+                          </td>
+                          <SeverityCells counts={cluster.totals.bySeverity} />
+                          <td className="px-3 py-2.5 text-right align-top font-medium tabular-nums">
+                            {formatNumber(cluster.totals.occurrences)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right align-top tabular-nums">
+                            {formatNumber(cluster.totals.uniqueVulnerabilities)}
+                          </td>
+                          <td className="px-4 py-2.5 align-top">
+                            <ShareMeter
+                              part={cluster.totals.occurrences}
+                              total={overview.totals.occurrences}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Panel>
             </>
           )
         }
       </QueryState>
-      <div className="md:w-1/2">
-        <SystemStatusCard />
-      </div>
     </div>
   );
 }

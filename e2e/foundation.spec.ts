@@ -3,7 +3,7 @@ import { BRAND } from '@vulnfleet/shared';
 import { mockDashboardApi } from './dashboard-mocks.js';
 
 test.describe('foundation', () => {
-  test('shows branding and a ready system status without CSP violations', async ({ page }) => {
+  test('shows branding and the overview without CSP violations', async ({ page }) => {
     const consoleErrors: string[] = [];
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text());
@@ -14,8 +14,8 @@ test.describe('foundation', () => {
 
     await expect(page.getByRole('link', { name: `${BRAND.name} home` })).toBeVisible();
     await expect(page.getByTestId('tagline')).toHaveText(BRAND.tagline);
-    await expect(page.getByTestId('readiness')).toHaveText('Ready');
-    await expect(page.getByText(/Checked at/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+    await expect(page.getByTestId('app-footer')).toHaveText(/not affiliated with Aqua Security/);
     expect(consoleErrors).toEqual([]);
   });
 

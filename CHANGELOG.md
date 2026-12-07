@@ -7,6 +7,61 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+A redesigned overview, counters on the Vulnerabilities and Images pages, and a fix for the
+screen that flickered without end when a session expired.
+
+### Added
+
+- **Vulnerabilities**: counters for the filters in use, shown as soon as the page opens:
+  unique vulnerabilities, how many have a fix, their occurrences, and the split by severity
+  (each vulnerability once, under its most severe rating, as in the list). They count every
+  match, not just the page, and do not reload when the page or the sort changes.
+- **Images**: counters for the filters in use: images, workloads, and the vulnerabilities
+  those images carry (occurrences, unique vulnerabilities, fix available, and occurrences by
+  severity).
+- API: `GET /api/v1/vulnerabilities/totals` and `GET /api/v1/images/totals`, with the same
+  filters as the lists (`clusterId`, `namespace`, `severity`, `fixable`, `q`), scoped by
+  `AccessScope` like every other dashboard query.
+- The sign-in page says "Your session has expired" when it was reached because a session
+  ended.
+- **Footer in the branding**: System > Settings > Branding can replace the footer text (one
+  line of plain text, up to 200 characters) or hide the footer, with a live preview. The
+  default stays the "not affiliated with Aqua Security" notice. Audited with the other
+  branding changes; "Reset branding" brings the default back. `GET /api/v1/branding`
+  returns `footerText` and `showFooter`; `PUT /api/v1/admin/branding` accepts them
+  (optional, so 0.3 clients keep working).
+
+### Changed
+
+- **Overview** redesigned as a dashboard of panels:
+  - **Total exposure**: occurrences as the headline figure, with the change over 7 and 30
+    days (arrow, amount, and percentage; a fall is shown as good), a 30-day area chart, and a
+    severity bar with each severity's share.
+  - **Severity ledger**: occurrences, share, and 7-day change per counted severity, each
+    linking to its findings.
+  - **Key figures**: unique vulnerabilities and occurrences of the most severe counted
+    severity, each with its 7-day change and a 30-day sparkline; fix coverage as a meter;
+    the footprint (clusters, namespaces, workloads, images, and stale clusters).
+  - **Most affected namespaces and images** as leaderboards with rank, a bar scaled to the
+    leader, occurrences, and share of the total.
+  - **Clusters**: occurrences and a share-of-exposure bar per cluster.
+  - Comparisons are only shown when the history covers them ("7d: no history" otherwise).
+- The overview no longer shows the **System status** card (readiness, version, database).
+  `/health/ready` is unchanged for probes and monitoring.
+
+### Fixed
+
+- **Expired sessions**: when a session ended on the server (idle timeout, absolute lifetime,
+  disabled user, single sign-on turned off), the screen flickered without end between the
+  page and the sign-in page. The failed user check left the previous user in the cache next
+  to the error: the page sent the browser to the sign-in page, which saw a user and sent it
+  back. "Signed out" is now a value instead of an error, and any request answered with 401
+  while signed in ends the session in the browser at once, so the sign-in page opens once,
+  keeps the page to come back to, and (with automatic single sign-on) goes to the identity
+  provider once.
+
 ## [0.3.0] - 2026-12-03
 
 Single sign-on moves from environment variables to the portal, and signing in through
@@ -225,7 +280,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.1.0...v0.2.0

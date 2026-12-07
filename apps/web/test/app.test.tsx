@@ -26,18 +26,12 @@ describe('application shell', () => {
     expect(screen.getByText(/not affiliated with Aqua Security/)).toBeInTheDocument();
   });
 
-  it('shows readiness with text (not color only) and a time zone', async () => {
+  it('no longer shows the system status card on the overview', async () => {
     mockApi(baseRoutes);
     renderRoute('/');
-    expect(await screen.findByTestId('readiness')).toHaveTextContent('Ready');
-    expect(screen.getByText(/Checked at/)).toHaveTextContent(/(UTC|GMT|[A-Z]{2,4}T)/);
-  });
-
-  it('shows "Not ready" when the API answers 503', async () => {
-    mockApi({ ...baseRoutes, '/health/ready': () => ({ status: 503, body: readyBody('down') }) });
-    renderRoute('/');
-    expect(await screen.findByTestId('readiness')).toHaveTextContent('Not ready');
-    expect(screen.getByText('database: down (timeout)')).toBeInTheDocument();
+    expect(await screen.findByTestId('exposure-value')).toBeInTheDocument();
+    expect(screen.queryByText('System status')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('readiness')).not.toBeInTheDocument();
   });
 
   it('shows an error state when the API is unreachable', async () => {
@@ -57,9 +51,11 @@ describe('overview', () => {
   it('shows totals, the severity breakdown, and clusters with freshness as text', async () => {
     mockApi(baseRoutes);
     renderRoute('/');
-    expect(await screen.findByText('Unique vulnerabilities')).toBeInTheDocument();
+    expect(await screen.findByTestId('exposure-value')).toHaveTextContent('12');
     expect(
-      screen.getByRole('img', { name: /Critical 3, High 4, Medium 3, Low 1, Unknown 1/ }),
+      screen.getByRole('img', {
+        name: /Critical 3 \(25%\), High 4 \(33%\), Medium 3 \(25%\), Low 1 \(8%\), Unknown 1 \(8%\)/,
+      }),
     ).toBeInTheDocument();
     const row = screen.getByRole('link', { name: 'Alpha production' }).closest('tr');
     expect(row).not.toBeNull();
@@ -67,7 +63,7 @@ describe('overview', () => {
     expect(
       within(row as HTMLElement).getByText(/Never synced · last sync failed/),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/No history yet/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/No history yet/)).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: /payments · alpha/ })).toHaveAttribute(
       'href',
       `/findings?clusterId=${ALPHA}&namespace=payments`,

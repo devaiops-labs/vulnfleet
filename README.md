@@ -97,7 +97,7 @@ history, and shows each team only what belongs to them.
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
   (branding, severity levels, suppressions) behind one menu entry.
 - **Audit log** of every sign-in, change, and export.
-- **Branding**: product name, tagline, sign-in message, accent color, logos, and favicon,
+- **Branding**: product name, tagline, sign-in message, footer, accent color, logos, and favicon,
   changed from the UI.
 - **Operations**: Prometheus metrics, health probes, a hardened Helm chart with deny-by-default
   NetworkPolicies, non-root containers with read-only root filesystems.
@@ -222,23 +222,23 @@ external, and the chart never creates a Secret.
    provenance:
 
    ```text
-   ghcr.io/devaiops-labs/vulnfleet-api:0.3.0
-   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.3.0
-   ghcr.io/devaiops-labs/vulnfleet-web:0.3.0
+   ghcr.io/devaiops-labs/vulnfleet-api:0.4.0
+   ghcr.io/devaiops-labs/vulnfleet-api-migrate:0.4.0
+   ghcr.io/devaiops-labs/vulnfleet-web:0.4.0
    ```
 
-   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.3.0`)
+   Note each digest (`docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.4.0`)
    for the values file, and check the provenance if you want
-   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.3.0 --owner devaiops-labs`).
+   (`gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.4.0 --owner devaiops-labs`).
    To build your own instead:
 
    ```bash
    REGISTRY=registry.example.com/platform
-   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.3.0 .
-   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.3.0 .
-   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.3.0 .
+   docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.4.0 .
+   docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.4.0 .
+   docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.4.0 .
    for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-     docker push $REGISTRY/$image:0.3.0      # note each digest for the values file
+     docker push $REGISTRY/$image:0.4.0      # note each digest for the values file
    done
    ```
 
@@ -257,12 +257,12 @@ external, and the chart never creates a Secret.
    ```yaml
    imageRegistry: ghcr.io/devaiops-labs # or your registry
    api:
-     image: { tag: 0.3.0, digest: sha256:... }
+     image: { tag: 0.4.0, digest: sha256:... }
    web:
-     image: { tag: 0.3.0, digest: sha256:... }
+     image: { tag: 0.4.0, digest: sha256:... }
      trustedProxies: 10.42.0.0/16 # pod network of your Ingress controller
    migrate:
-     image: { tag: 0.3.0, digest: sha256:... }
+     image: { tag: 0.4.0, digest: sha256:... }
    secrets:
      existingSecret: vulnfleet
    config:
@@ -574,6 +574,10 @@ Done ([changelog](CHANGELOG.md)):
   connection test), new single sign-on users start without any role, and the arm64 build of
   the api images is fixed, so all three images are published (0.2.1 published only the web
   image).
+- 0.4.0: a redesigned overview (total exposure with 7- and 30-day change, severity ledger,
+  key figures with sparklines, leaderboards), counters for the filters on the
+  Vulnerabilities and Images pages, a footer editable in the branding, and a clean sign-in
+  page when a session expires.
 
 Planned or under consideration (contributions welcome):
 

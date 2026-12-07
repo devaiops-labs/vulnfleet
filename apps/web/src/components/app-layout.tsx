@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router';
-import { BRAND } from '@vulnfleet/shared';
+import { footerTextOf } from '@vulnfleet/shared';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { useCurrentUser } from '@/features/auth/queries';
 import { RequireAuth } from '@/features/auth/require-auth';
@@ -19,6 +19,8 @@ const navClass = ({ isActive }: { isActive: boolean }) =>
 export function AppLayout() {
   const me = useCurrentUser();
   const branding = useBranding();
+  // Part of the branding (System > Settings > Branding): custom text, the default, or none.
+  const footer = footerTextOf(branding);
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b">
@@ -68,11 +70,14 @@ export function AppLayout() {
           <Outlet />
         </RequireAuth>
       </main>
-      <footer className="border-t py-4 text-center text-xs text-muted-foreground">
-        {branding.productName === BRAND.name
-          ? `${BRAND.name} is not affiliated with Aqua Security.`
-          : `Powered by ${BRAND.name}. ${BRAND.name} is not affiliated with Aqua Security.`}
-      </footer>
+      {footer && (
+        <footer
+          data-testid="app-footer"
+          className="border-t px-4 py-4 text-center text-xs text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {footer}
+        </footer>
+      )}
     </div>
   );
 }

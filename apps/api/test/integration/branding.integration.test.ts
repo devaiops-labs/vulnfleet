@@ -93,6 +93,8 @@ describe('branding', () => {
       accentForeground: null,
       defaultTheme: 'system',
       loginMessage: null,
+      footerText: null,
+      showFooter: true,
       logoLightUrl: null,
       logoDarkUrl: null,
       faviconUrl: null,
@@ -119,6 +121,69 @@ describe('branding', () => {
         loginMessageLength: SETTINGS.loginMessage.length,
       },
     });
+  });
+
+  it('stores the footer text or hides the footer, and records it', async () => {
+    const body = brandingSchema.parse(
+      (
+        await admin
+          .put('/api/v1/admin/branding')
+          .set(CSRF)
+          .send({
+            ...SETTINGS,
+            footerText: '  © Acme Corp · Internal use only  ',
+            showFooter: false,
+          })
+          .expect(200)
+      ).body,
+    );
+    expect(body).toMatchObject({
+      footerText: '© Acme Corp · Internal use only',
+      showFooter: false,
+    });
+    const [event] = await audit('branding.');
+    expect(event?.details).toMatchObject({
+      changed: expect.arrayContaining(['footerText', 'showFooter']) as unknown,
+      footerText: '© Acme Corp · Internal use only',
+      showFooter: false,
+    });
+
+    // Without the new fields (a 0.3 client): the built-in footer, shown.
+    const again = brandingSchema.parse(
+      (await admin.put('/api/v1/admin/branding').set(CSRF).send(SETTINGS).expect(200)).body,
+    );
+    expect(again).toMatchObject({ footerText: null, showFooter: true });
+
+    // Hiding the footer alone counts as a customization (reset brings it back).
+    await sql.query('DELETE FROM branding');
+    const hidden = brandingSchema.parse(
+      (
+        await admin
+          .put('/api/v1/admin/branding')
+          .set(CSRF)
+          .send({
+            productName: BRAND.name,
+            tagline: BRAND.tagline,
+            accentColor: null,
+            defaultTheme: 'system',
+            loginMessage: null,
+            showFooter: false,
+          })
+          .expect(200)
+      ).body,
+    );
+    expect(hidden).toMatchObject({ customized: true, showFooter: false, footerText: null });
+
+    await admin
+      .put('/api/v1/admin/branding')
+      .set(CSRF)
+      .send({ ...SETTINGS, footerText: 'line one\nline two' })
+      .expect(400);
+    await admin
+      .put('/api/v1/admin/branding')
+      .set(CSRF)
+      .send({ ...SETTINGS, footerText: 'x'.repeat(201) })
+      .expect(400);
   });
 
   it('refuses invalid settings, low-contrast colors, viewers, and requests without CSRF', async () => {

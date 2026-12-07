@@ -34,8 +34,10 @@ rebuild or a redeploy, and must not open a way to run content in the portal's or
 - **Text** (name, tagline, sign-in message) is plain text, rendered by React as text, with
   control characters refused (line breaks allowed only in the sign-in message).
 - **Default theme** applies only to people who have not chosen a theme with the toggle.
-- **Attribution.** A rebranded portal keeps "Powered by Vulnfleet" and the
-  "not affiliated with Aqua Security" notice in the footer.
+- **Footer** (since 0.4.0). By default the footer says that Vulnfleet is not affiliated with
+  Aqua Security, preceded by "Powered by Vulnfleet" on a rebranded portal. Platform admins
+  can replace that text (one line of plain text, up to 200 characters) or hide the footer.
+  The notice in the README is not affected.
 - **Audit.** `branding.updated` (changed fields; the sign-in message only by length),
   `branding.asset_uploaded` (kind, type, bytes, pixel size, SHA-256), `branding.asset_removed`,
   `branding.reset`.

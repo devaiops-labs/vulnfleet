@@ -7,7 +7,12 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Field, FormError, Input } from '@/components/ui/input';
 import { ApiError, errorMessage } from '@/lib/api';
-import { useAuthConfig, useCurrentUser, useLogin } from '@/features/auth/queries';
+import {
+  useAuthConfig,
+  useCurrentUser,
+  useLogin,
+  useSessionExpired,
+} from '@/features/auth/queries';
 
 const SSO_ERRORS: Record<string, string> = {
   sso_failed: 'Single sign-on did not complete. Please try again.',
@@ -50,13 +55,14 @@ export function LoginPage() {
   const config = useAuthConfig();
   const branding = useBranding();
   const me = useCurrentUser();
+  const expired = useSessionExpired();
   const login = useLogin();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const oidc = config.data?.mode === 'session' ? config.data.oidc : null;
   const ssoHref = `/api/v1/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`;
-  const redirecting = !me.data && me.isError && shouldRedirectToSso(params, oidc);
+  const redirecting = me.data === null && shouldRedirectToSso(params, oidc);
   // The local form is hidden while single sign-on redirects automatically; it comes back
   // with /login?local=1 (the link below the button) for local admins.
   const showLocalForm =
@@ -116,6 +122,15 @@ export function LoginPage() {
             </p>
           )}
           <FormError message={ssoError} />
+          {expired && !ssoError && (
+            <p
+              role="status"
+              data-testid="session-expired"
+              className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground"
+            >
+              Your session has expired. Sign in again to continue.
+            </p>
+          )}
           {config.isPending && (
             <p role="status" className="text-sm text-muted-foreground">
               Loading sign-in options…

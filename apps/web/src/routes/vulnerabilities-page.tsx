@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { FixedVersion, ValueList } from '@/components/dashboard/package';
+import { TotalsStrip } from '@/components/dashboard/totals-strip';
 import { SeverityBadge } from '@/components/dashboard/severity';
 import {
   DataTable,
@@ -12,13 +13,14 @@ import {
   theadClass,
 } from '@/components/dashboard/table';
 import { FilterBar } from '@/features/dashboard/filter-bar';
-import { useVulnerabilities } from '@/features/dashboard/queries';
+import { useVulnerabilities, useVulnerabilityTotals } from '@/features/dashboard/queries';
 import { useListParams } from '@/features/dashboard/use-list-params';
 import { formatDate, formatNumber } from '@/lib/format';
 
 export function VulnerabilitiesPage() {
   const { params, update } = useListParams();
   const query = useVulnerabilities(params);
+  const totals = useVulnerabilityTotals(params);
   const sort = params.sort ?? '-severity';
   const onSort = (s: string) => {
     update({ sort: s });
@@ -32,6 +34,32 @@ export function VulnerabilitiesPage() {
         </p>
       </div>
       <FilterBar searchPlaceholder="CVE id, title, or package" />
+      <TotalsStrip
+        label="vulnerabilities"
+        testId="vulnerability-totals"
+        pending={totals.isPending}
+        stale={totals.isPlaceholderData}
+        error={totals.isError}
+        figures={[
+          {
+            label: 'Unique vulnerabilities',
+            value: totals.data?.uniqueVulnerabilities ?? 0,
+            primary: true,
+          },
+          {
+            label: 'Fix available',
+            value: totals.data?.fixable ?? 0,
+            hint: 'Fixed in at least one occurrence',
+          },
+          {
+            label: 'Occurrences',
+            value: totals.data?.occurrences ?? 0,
+            hint: 'In packages of workloads',
+          },
+        ]}
+        {...(totals.data ? { bySeverity: totals.data.bySeverity } : {})}
+        severityNote="unique, most severe rating"
+      />
       <QueryState query={query} label="vulnerabilities">
         {(data) =>
           data.items.length === 0 ? (

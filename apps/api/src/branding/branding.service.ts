@@ -54,6 +54,8 @@ function toFields(input: UpdateBrandingInput): BrandingFields {
     defaultTheme: input.defaultTheme === 'system' ? null : input.defaultTheme,
     loginMessage:
       input.loginMessage === null || input.loginMessage === '' ? null : input.loginMessage,
+    footerText: input.footerText === null || input.footerText === '' ? null : input.footerText,
+    showFooter: input.showFooter,
   };
 }
 
@@ -83,9 +85,15 @@ export class BrandingService {
     const customized =
       assets.length > 0 ||
       (row !== null &&
-        [row.productName, row.tagline, row.accentColor, row.defaultTheme, row.loginMessage].some(
-          (value) => value !== null,
-        ));
+        (!row.showFooter ||
+          [
+            row.productName,
+            row.tagline,
+            row.accentColor,
+            row.defaultTheme,
+            row.loginMessage,
+            row.footerText,
+          ].some((value) => value !== null)));
     const updatedAt = [row?.updatedAt, ...assets.map((asset) => asset.updatedAt)]
       .filter((value): value is Date => value instanceof Date)
       .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -96,6 +104,8 @@ export class BrandingService {
       accentForeground: row?.accentColor ? accentForeground(row.accentColor) : null,
       defaultTheme: theme.success ? theme.data : 'system',
       loginMessage: row?.loginMessage ?? null,
+      footerText: row?.footerText ?? null,
+      showFooter: row?.showFooter ?? true,
       ...urls,
       customized,
       updatedAt: updatedAt?.toISOString() ?? null,
@@ -106,7 +116,15 @@ export class BrandingService {
     const before = await this.get();
     await this.repository.save(toFields(input), context.principal.userId);
     const after = await this.get();
-    const keys = ['productName', 'tagline', 'accentColor', 'defaultTheme', 'loginMessage'] as const;
+    const keys = [
+      'productName',
+      'tagline',
+      'accentColor',
+      'defaultTheme',
+      'loginMessage',
+      'footerText',
+      'showFooter',
+    ] as const;
     const changed = keys.filter((key) => before[key] !== after[key]);
     if (changed.length > 0) {
       await this.audit.record({

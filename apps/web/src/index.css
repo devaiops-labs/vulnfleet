@@ -25,6 +25,12 @@
   --sev-medium: #e36c61;
   --sev-low: #f19f95;
   --sev-unknown: #a3a3a3;
+  /* Text printed on a severity block (the tall severity bar). */
+  --sev-critical-ink: #ffffff;
+  --sev-high-ink: #ffffff;
+  --sev-medium-ink: #1a1a1a;
+  --sev-low-ink: #1a1a1a;
+  --sev-unknown-ink: #1a1a1a;
   /* Single-series charts. */
   --series-1: #257de0;
   --chart-grid: oklch(0.922 0 0);
@@ -51,6 +57,11 @@
   --sev-medium: #cb473f;
   --sev-low: #993a33;
   --sev-unknown: #737373;
+  --sev-critical-ink: #1a1a1a;
+  --sev-high-ink: #1a1a1a;
+  --sev-medium-ink: #ffffff;
+  --sev-low-ink: #ffffff;
+  --sev-unknown-ink: #ffffff;
   --series-1: #338ced;
   --chart-grid: oklch(1 0 0 / 10%);
 }

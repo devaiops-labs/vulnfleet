@@ -1,6 +1,7 @@
 import { Link } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { SeverityCells, SeverityHeaderCells } from '@/components/dashboard/severity';
+import { TotalsStrip } from '@/components/dashboard/totals-strip';
 import {
   DataTable,
   Pagination,
@@ -12,7 +13,7 @@ import {
 } from '@/components/dashboard/table';
 import { FilterBar } from '@/features/dashboard/filter-bar';
 import { shortDigest } from '@/features/dashboard/finding-context';
-import { useImages } from '@/features/dashboard/queries';
+import { useImageTotals, useImages } from '@/features/dashboard/queries';
 import { useListParams } from '@/features/dashboard/use-list-params';
 import { toQueryString } from '@/lib/api';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +22,7 @@ import { formatDateTime, formatNumber, formatRelative } from '@/lib/format';
 export function ImagesPage() {
   const { params, update } = useListParams();
   const query = useImages(params);
+  const totals = useImageTotals(params);
   const sort = params.sort ?? '-severity';
   const onSort = (s: string) => {
     update({ sort: s });
@@ -34,6 +36,37 @@ export function ImagesPage() {
         </p>
       </div>
       <FilterBar searchPlaceholder="Registry, repository, tag, or workload" />
+      <TotalsStrip
+        label="images"
+        testId="image-totals"
+        pending={totals.isPending}
+        stale={totals.isPlaceholderData}
+        error={totals.isError}
+        figures={[
+          {
+            label: 'Images',
+            value: totals.data?.images ?? 0,
+            primary: true,
+            hint: totals.data ? `In ${formatNumber(totals.data.workloads)} workloads` : undefined,
+          },
+          {
+            label: 'Occurrences',
+            value: totals.data?.totals.occurrences ?? 0,
+            hint: 'Vulnerabilities in these images',
+          },
+          {
+            label: 'Unique vulnerabilities',
+            value: totals.data?.totals.uniqueVulnerabilities ?? 0,
+          },
+          {
+            label: 'Fix available',
+            value: totals.data?.totals.fixable ?? 0,
+            hint: 'Occurrences with a fixed version',
+          },
+        ]}
+        {...(totals.data ? { bySeverity: totals.data.totals.bySeverity } : {})}
+        severityNote="occurrences"
+      />
       <QueryState query={query} label="images">
         {(data) =>
           data.items.length === 0 ? (

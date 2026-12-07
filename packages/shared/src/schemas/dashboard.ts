@@ -207,6 +207,21 @@ export const vulnerabilitySummarySchema = z.object({
 export type VulnerabilitySummary = z.infer<typeof vulnerabilitySummarySchema>;
 export const vulnerabilityListSchema = paginatedSchema(vulnerabilitySummarySchema);
 
+/**
+ * Counters of the Vulnerabilities page: every vulnerability matching the filters (not just
+ * one page). Each one is counted once, under its most severe rating in scope, as in the list.
+ */
+export const vulnerabilityListTotalsSchema = z.object({
+  uniqueVulnerabilities: z.number().int().min(0),
+  /** Unique vulnerabilities by their most severe rating; the values add up to the total. */
+  bySeverity: severityCountsSchema,
+  /** Unique vulnerabilities with a fixed version in at least one occurrence. */
+  fixable: z.number().int().min(0),
+  /** Findings behind them (one vulnerability in one package of one workload). */
+  occurrences: z.number().int().min(0),
+});
+export type VulnerabilityListTotals = z.infer<typeof vulnerabilityListTotalsSchema>;
+
 export const affectedPackageSchema = z.object({
   packageName: z.string(),
   packageEcosystem: z.string().nullable(),
@@ -266,6 +281,17 @@ export const imageSummarySchema = z.object({
 });
 export type ImageSummary = z.infer<typeof imageSummarySchema>;
 export const imageListSchema = paginatedSchema(imageSummarySchema);
+
+/**
+ * Counters of the Images page: every image matching the filters (not just one page) and
+ * the vulnerabilities they carry together. `totals.bySeverity` counts occurrences.
+ */
+export const imageListTotalsSchema = z.object({
+  images: z.number().int().min(0),
+  workloads: z.number().int().min(0),
+  totals: vulnerabilityTotalsSchema,
+});
+export type ImageListTotals = z.infer<typeof imageListTotalsSchema>;
 
 // ─── Trends ──────────────────────────────────────────────────────
 
