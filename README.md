@@ -217,6 +217,17 @@ The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api,
 the migration Job, and NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is
 external, and the chart never creates a Secret.
 
+From 0.4.1, every release also publishes the chart as an OCI artifact to the GitHub
+Container Registry, with the chart version and `appVersion` equal to the release, and with
+build provenance:
+
+```bash
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.4.1
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.4.1 --owner devaiops-labs
+```
+
+You can also install from a clone of this repository (`deploy/helm/vulnfleet`).
+
 1. Pick the images. From 0.3.0, every release publishes all three to the GitHub Container
    Registry for `linux/amd64` and `linux/arm64`, scanned with Trivy and with build
    provenance:
@@ -279,7 +290,15 @@ external, and the chart never creates a Secret.
        to: [{ ipBlock: { cidr: 10.30.0.0/16 } }] # API servers of the monitored clusters
    ```
 
-4. Install. The install notes print the command that creates the first admin:
+4. Install from the published chart (Helm 3.8 or later). The install notes print the
+   command that creates the first admin:
+
+   ```bash
+   helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
+     --version 0.4.1 -n vulnfleet -f my-values.yaml
+   ```
+
+   Or from a clone of this repository:
 
    ```bash
    helm upgrade --install vulnfleet deploy/helm/vulnfleet -n vulnfleet -f my-values.yaml
@@ -581,7 +600,6 @@ Done ([changelog](CHANGELOG.md)):
 
 Planned or under consideration (contributions welcome):
 
-- A published Helm chart repository
 - Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings
 - Group sync from OIDC claims

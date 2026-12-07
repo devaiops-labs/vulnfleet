@@ -1,10 +1,12 @@
 name: Release images
 
-# Publishes the three container images to the GitHub Container Registry when a version
-# tag (v1.2.3) is pushed. Nothing is published from branches or pull requests.
+# Publishes the three container images and the Helm chart to the GitHub Container Registry
+# when a version tag (v1.2.3) is pushed. Nothing is published from branches or pull requests.
 #   ghcr.io/<owner>/vulnfleet-api, vulnfleet-api-migrate, vulnfleet-web
-# Tags: 1.2.3, 1.2, and latest (latest only for releases without a pre-release suffix).
-# All three images are scanned with Trivy first; nothing is published unless every scan passes.
+#   oci://ghcr.io/<owner>/charts/vulnfleet (chart version and appVersion = the tag)
+# Image tags: 1.2.3, 1.2, and latest (latest only for releases without a pre-release suffix).
+# All three images are scanned with Trivy first; nothing is published unless every scan passes,
+# and the chart is published only after all three images were.
 # See RELEASING.md.
 
 on:
@@ -32,8 +34,9 @@ jobs:
           version="${TAG#v}"
           package=$(node -p "require('./package.json').version")
           chart=$(sed -n "s/^appVersion: '\(.*\)'$/\1/p" deploy/helm/vulnfleet/Chart.yaml)
-          echo "tag=$version package.json=$package Chart.yaml appVersion=$chart"
-          test "$version" = "$package" && test "$version" = "$chart"
+          chart_version=$(sed -n "s/^version: \(.*\)$/\1/p" deploy/helm/vulnfleet/Chart.yaml)
+          echo "tag=$version package.json=$package Chart.yaml version=$chart_version appVersion=$chart"
+          test "$version" = "$package" && test "$version" = "$chart" && test "$version" = "$chart_version"
 
   scan:
     name: Scan ${{ matrix.name }}
@@ -157,4 +160,69 @@ jobs:
             echo '```'
             echo "${TAGS}"
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Runs only when all three images were published, so the chart never points at an
+  # appVersion whose images are missing.
+  chart:
+    name: Publish Helm chart
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      CHART_REPO: ghcr.io/${{ github.repository_owner }}/charts
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
+      - name: Repository name in lowercase
+        run: echo "CHART_REPO=${CHART_REPO,,}" >> "$GITHUB_ENV"
+      - name: Lint
+        run: helm lint --strict deploy/helm/vulnfleet -f deploy/helm/vulnfleet/ci/minimal-values.yaml
+      - name: Package (version and appVersion from the tag)
+        id: package
+        run: |
+          version="${TAG#v}"
+          helm package deploy/helm/vulnfleet --version "$version" --app-version "$version" --destination dist
+          echo "file=dist/vulnfleet-${version}.tgz" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Sign in to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$REGISTRY_TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+      - name: Push
+        id: push
+        env:
+          FILE: ${{ steps.package.outputs.file }}
+        run: |
+          helm push "$FILE" "oci://${CHART_REPO}" 2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' push.log)
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.CHART_REPO }}/vulnfleet
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      - name: Sign out of GHCR
+        if: always()
+        run: helm registry logout ghcr.io || true
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          {
+            echo "### Helm chart"
+            echo "\`oci://${CHART_REPO}/vulnfleet\` version \`${VERSION}\`"
+            echo "Digest: \`${DIGEST}\`"
           } >> "$GITHUB_STEP_SUMMARY"

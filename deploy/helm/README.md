@@ -4,6 +4,16 @@
 and network policies that deny everything by default ([ADR 0014](../../docs/adr/0014-helm-chart-and-network-policies.md)).
 PostgreSQL 15+ is external. The chart never creates a Secret.
 
+From 0.4.1, each release publishes the chart to `oci://ghcr.io/devaiops-labs/charts/vulnfleet`
+(chart version and `appVersion` equal to the release, with build provenance), so you can
+install it without cloning the repository:
+
+```bash
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.4.1
+helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.4.1   # optional: keep the .tgz
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.4.1 --owner devaiops-labs
+```
+
 ## Before installing
 
 1. Use the published images (`ghcr.io/devaiops-labs/vulnfleet-api`, `vulnfleet-api-migrate`,
@@ -46,7 +56,15 @@ PostgreSQL 15+ is external. The chart never creates a Secret.
        to: [{ ipBlock: { cidr: 10.30.0.0/16 } }, { ipBlock: { cidr: 198.51.100.0/24 } }]
    ```
 
-4. Install, then create the first admin (the command is in the install notes):
+4. Install, then create the first admin (the command is in the install notes). From the
+   published chart (Helm 3.8 or later):
+
+   ```bash
+   helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
+     --version 0.4.1 -n vulnfleet -f my-values.yaml
+   ```
+
+   Or from a clone of the repository:
 
    ```bash
    helm upgrade --install vulnfleet deploy/helm/vulnfleet -n vulnfleet -f my-values.yaml

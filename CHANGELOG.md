@@ -7,6 +7,20 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Helm chart published as OCI**: every release tag now also publishes the chart to
+  `oci://ghcr.io/devaiops-labs/charts/vulnfleet`, with the chart `version` and `appVersion`
+  set from the tag, and a build provenance attestation for the chart digest
+  (`gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:<version> --owner devaiops-labs`).
+  Install with `helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet --version <version>`;
+  installing from a clone (`deploy/helm/vulnfleet`) keeps working.
+
+### Changed
+
+- Release workflow: the version check also requires the chart `version` in `Chart.yaml` to
+  match the tag, and the chart is published only after all three images were.
+
 ## [0.4.0] - 2026-12-06
 
 A redesigned overview, counters on the Vulnerabilities and Images pages, and a fix for the
