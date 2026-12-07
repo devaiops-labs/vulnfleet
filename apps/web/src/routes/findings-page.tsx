@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { EcosystemTag, FixedVersion } from '@/components/dashboard/package';
@@ -12,6 +13,7 @@ import {
   Th,
   theadClass,
 } from '@/components/dashboard/table';
+import { EmailReportButton, EmailReportForm } from '@/features/dashboard/email-report';
 import { FilterBar } from '@/features/dashboard/filter-bar';
 import { ImageContext, VulnerabilityFilterChip } from '@/features/dashboard/finding-context';
 import { useFindings, useImage } from '@/features/dashboard/queries';
@@ -29,6 +31,9 @@ export function FindingsPage() {
     imageId: search.get('imageId') ?? undefined,
   };
   const query = useFindings(params, extra);
+  const [emailing, setEmailing] = useState(false);
+  const reportFilters = { params, ...extra };
+  const canEmail = Boolean(params.clusterId) && Boolean(params.namespace);
   // Same query as ImageContext (shared cache): hide the list when the image is not visible.
   const image = useImage(extra.imageId);
   const clear = (key: 'imageId' | 'vulnerabilityId') => {
@@ -58,14 +63,33 @@ export function FindingsPage() {
             Each row is one vulnerability in one package of one workload.
           </p>
         </div>
-        <a
-          className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm"
-          href={exportHref}
-        >
-          <Download className="size-4" aria-hidden />
-          Export CSV
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <EmailReportButton
+            filters={reportFilters}
+            open={emailing && canEmail}
+            onToggle={() => {
+              setEmailing((value) => !value);
+            }}
+          />
+          <a
+            className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm"
+            href={exportHref}
+          >
+            <Download className="size-4" aria-hidden />
+            Export CSV
+          </a>
+        </div>
       </div>
+      {emailing && canEmail && (
+        <EmailReportForm
+          // Starts over when the filters change.
+          key={`${params.clusterId ?? ''}/${params.namespace ?? ''}`}
+          filters={reportFilters}
+          onDone={() => {
+            setEmailing(false);
+          }}
+        />
+      )}
       {extra.imageId !== undefined && (
         <ImageContext
           imageId={extra.imageId}

@@ -77,8 +77,14 @@ describe('session expiry', () => {
     expect(await screen.findByTestId('current-user')).toBeInTheDocument();
     // The dashboard has finished loading: the 401 comes from the next page.
     expect((await screen.findAllByText('payments')).length).toBeGreaterThan(0);
+    // Branding is not mocked here and retries once after a second (its own retry option),
+    // which outlasts waitFor: it has nothing to do with the dashboard, so it is not waited for.
     await waitFor(() => {
-      expect(client.isFetching({ predicate: (q) => q.queryKey[0] !== 'health' })).toBe(0);
+      expect(
+        client.isFetching({
+          predicate: (q) => !['health', 'branding'].includes(String(q.queryKey[0])),
+        }),
+      ).toBe(0);
     });
     session.expire();
     const user = userEvent.setup();

@@ -56,7 +56,7 @@ e2e/          # Playwright end-to-end tests
 docker-compose.yml
 ```
 
-Organize the backend by domain: `clusters`, `sync`, `reports`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`. Controllers never access Prisma directly.
+Organize the backend by domain: `clusters`, `sync`, `reports`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`, `email`. Controllers never access Prisma directly.
 
 ## Commands
 
@@ -89,7 +89,7 @@ Scripts must work on Windows (WSL) and Linux: no shell-specific syntax in `packa
 - The collector reaches cluster APIs only through `src/k8s/cluster-client.ts`: a custom undici transport that trusts only the cluster CA, re-checks resolved addresses, and caps timeouts and response size (`docs/adr/0006`). Report storage and removal follow `docs/adr/0007`.
 - Every state-changing request needs the header `X-Vulnfleet-CSRF: 1` (`docs/adr/0008`).
 - Report reads go through `AccessScope` (`src/access/`): repositories take the scope as the first argument and use `scopeCondition()` from `scope-sql.ts`, the only place that turns a scope into SQL (`docs/adr/0009`). With `AUTH_MODE=dev`, `X-Vulnfleet-Dev-Grants` simulates a restricted user.
-- What is counted (`docs/adr/0015`, `docs/adr/0016`): only counted severities (global setting, Critical and High by default), without vulnerabilities under an active suppression, and only the newest report of each workload and container. The collector stores the result (`findings.counted`, report counts, `vulnerability_reports.superseded`, today's snapshots) after each sync and whenever the policy fingerprint changes; the API never filters severities or suppressions on its own. Every dashboard query goes through `visible()` (scope plus `f.counted` / `NOT r.superseded`).
+- What is counted (`docs/adr/0015`, `docs/adr/0016`, `docs/adr/0018`): only counted severities (global setting, Critical and High by default), without vulnerabilities under an active suppression, outside excluded namespaces (per cluster or every cluster), and only the newest report of each workload and container. The collector stores the result (`findings.counted`, report counts, `vulnerability_reports.superseded` and `.excluded`, today's snapshots) after each sync and whenever the policy fingerprint changes; the API never filters severities, suppressions, or exclusions on its own. Every dashboard query goes through `visible()` (scope plus `f.counted` / `NOT r.superseded AND NOT r.excluded`).
 - Unique-CVE counts for callers who see a whole cluster or the whole fleet come from counts stored at sync time (`daily_cluster_stats`, `daily_fleet_stats`); partial scopes are counted live through `AccessScope` (`docs/adr/0013`). Count unique values with `COUNT(*)` over `SELECT DISTINCT`, not `COUNT(DISTINCT)`, on large tables.
 - The `api` is stateless and scales horizontally. The `collector` uses a PostgreSQL advisory lock per cluster to prevent concurrent syncs, held on a dedicated connection outside the Prisma pool (`docs/adr/0004`).
 
@@ -169,6 +169,13 @@ Both:
 - Logins, failed logins, logouts, and every change to a user are audited. Audit records never contain passwords or tokens.
 - `AUTH_MODE=dev` (every request is a platform admin; `X-Vulnfleet-Dev-Grants` simulates a restricted user) is a development and test shortcut. The application refuses to start with it when `NODE_ENV=production`. The normal mode is `AUTH_MODE=session`.
 
+## Email
+
+- SMTP settings live in the `email_settings` table, edited in System > Settings > Email (`docs/adr/0019`). The password is encrypted like cluster tokens (AES-256-GCM, `TOKEN_ENCRYPTION_KEYS`, bound to the row), write-only, and only reused for the same host and user name.
+- STARTTLS is required when chosen, never opportunistic; certificates are always verified; no credentials without TLS; link-local and metadata hosts are refused. Messages never read local files or URLs.
+- Reports go through `AccessScope` like the CSV export (out of scope: 404), need a cluster and a namespace, go to one recipient within the allowed domains, are capped (`EMAIL_REPORT_MAX_ROWS`, `EMAIL_REPORT_MAX_BYTES`, `EMAIL_REPORTS_PER_HOUR`), and every attempt is audited. Only the api sends email; the collector never does.
+- The report body is built in `apps/api/src/email/findings-report-template.ts`: inline styles only, every value escaped, links only to `PUBLIC_URL`, no remote images, top `REPORT_TABLE_MAX_ROWS` (50) by severity, always with a plain-text alternative.
+
 ## Authorization
 
 Model:
@@ -177,7 +184,7 @@ Model:
 - `Group` 1:N `Grant`
 - `Grant` = cluster + namespace. `namespace = null` means the whole cluster. The namespace is free text, not a reference: a grant is valid before the namespace appears in any report.
 - Deleting a cluster deletes its reports, snapshots, and grants. Audit records are kept.
-- Global role `platform_admin`: manages clusters, users, groups, grants, and settings (branding, severity levels, suppressions, single sign-on), and sees everything.
+- Global role `platform_admin`: manages clusters, users, groups, grants, and settings (branding, severity levels, suppressions and namespace exclusions, single sign-on, email), and sees everything.
 
 Rules (mandatory):
 
@@ -187,7 +194,7 @@ Rules (mandatory):
 - It applies to lists, details, totals, charts, trends, search, filter options, and exports. A total must never include out-of-scope data.
 - An out-of-scope resource returns 404.
 - Every new endpoint that returns data needs a test proving that a user without grants sees nothing and a user with partial grants sees only their part.
-- Audit: logins, changes to clusters, groups, members, grants, roles, branding, single sign-on, and vulnerability settings and suppressions, and exports.
+- Audit: logins, changes to clusters, groups, members, grants, roles, branding, single sign-on, email settings, vulnerability settings, suppressions, and namespace exclusions, exports, and emailed reports.
 - Grants are read from the database on every request (no cache), so revoking access applies at the next request (`docs/adr/0011`).
 
 ## API
@@ -205,8 +212,9 @@ Screens:
 - Cluster, namespace, workload/image
 - CVE search: where it appears
 - Vulnerability list with filters (severity, fix available, package, image) and CSV export
+- Findings of one namespace of one cluster (both required) emailed as a report in the message body (HTML table of the 50 most severe, plain-text alternative, full CSV attached), when email is configured (`docs/adr/0019`)
 - Vulnerabilities and Images pages show counters for the filters in use (`/vulnerabilities/totals`, `/images/totals`), never computed from one page
-- System (platform admins only; one main-menu entry with a side menu): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions, Single sign on). Routes live under `/system`; `/admin/...` redirects there.
+- System (platform admins only; one main-menu entry with a side menu): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions with Vulnerabilities and Namespaces tabs, Single sign on, Email). Routes live under `/system`; `/admin/...` redirects there.
 
 Rules:
 
@@ -230,7 +238,7 @@ Rules:
 - Configuration only through environment variables, validated at startup. Keep `.env.example` up to date. No secrets in images or git.
 - `/health/live` and `/health/ready` endpoints. Liveness does not depend on the database or the clusters.
 - Migrations run in a separate Job, never on each replica's startup. The Job uses the `migrate` target of `apps/api/Dockerfile` (`docs/adr/0003`).
-- Helm chart (`deploy/helm/vulnfleet`, `docs/adr/0014`) with requests and limits, probes, `securityContext`, NetworkPolicy (deny by default; only the collector reaches cluster APIs), and references to existing Secrets. The chart never creates a Secret. Keep `pnpm test:helm` passing.
+- Helm chart (`deploy/helm/vulnfleet`, `docs/adr/0014`) with requests and limits, probes, `securityContext`, NetworkPolicy (deny by default; only the collector reaches cluster APIs; only the api reaches the identity provider and the SMTP server), and references to existing Secrets. The chart never creates a Secret. Keep `pnpm test:helm` passing.
 - Prometheus metrics for sync and HTTP at `/metrics` on the api and collector ports, never proxied by the web (`docs/adr/0013`). Labels use route templates and cluster names only: never ids, URLs, tokens, or user data.
 - The web's nginx limits sign-in attempts per client address; `VULNFLEET_TRUSTED_PROXIES` lists the proxies whose `X-Forwarded-For` is trusted.
 

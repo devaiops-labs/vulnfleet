@@ -88,7 +88,7 @@ spec:
             {{- toYaml $np.prometheus.podSelector | nindent 12 }}
       ports:
         - { port: 3000, protocol: TCP }
-  {{- if or $np.database.to $np.oidc.to }}
+  {{- if or $np.database.to $np.oidc.to $np.smtp.to }}
   egress:
     {{- with $np.database.to }}
     - to:
@@ -101,6 +101,12 @@ spec:
         {{- toYaml $np.oidc.to | nindent 8 }}
       ports:
         {{- toYaml $np.oidc.ports | nindent 8 }}
+    {{- end }}
+    {{- if $np.smtp.to }}
+    - to:
+        {{- toYaml $np.smtp.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.smtp.ports | nindent 8 }}
     {{- end }}
   {{- end }}
 ---

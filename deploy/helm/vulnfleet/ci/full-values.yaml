@@ -15,7 +15,7 @@ oidc:
   issuerUrl: https://sso.example.com/realms/vulnfleet
 api:
   image:
-    tag: 0.4.0
+    tag: 0.5.0
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000001
   autoscaling:
     enabled: true
@@ -45,6 +45,9 @@ networkPolicy:
   oidc:
     to:
       - ipBlock: { cidr: 203.0.113.10/32 }
+  smtp:
+    to:
+      - ipBlock: { cidr: 203.0.113.25/32 }
   clusterApis:
     to:
       - ipBlock: { cidr: 10.30.0.0/16 }

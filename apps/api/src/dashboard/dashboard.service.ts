@@ -224,15 +224,17 @@ export class DashboardService {
     });
   }
 
-  /** Refuses exports above EXPORT_MAX_ROWS before streaming anything. */
+  /** Refuses exports above maxRows (EXPORT_MAX_ROWS) before streaming anything. */
   async exportFindings(
     scope: AccessScope,
     query: FindingExportQuery,
+    maxRows = this.env.EXPORT_MAX_ROWS,
+    what = 'The export',
   ): Promise<AsyncGenerator<FindingRow[]>> {
     const total = await this.repository.countFindings(scope, query);
-    if (total > this.env.EXPORT_MAX_ROWS) {
+    if (total > maxRows) {
       throw new ExportTooLargeError(
-        `The export would have ${String(total)} rows; the limit is ${String(this.env.EXPORT_MAX_ROWS)}. Narrow the filters.`,
+        `${what} would have ${String(total)} rows; the limit is ${String(maxRows)}. Narrow the filters.`,
       );
     }
     return this.repository.exportFindings(scope, query);

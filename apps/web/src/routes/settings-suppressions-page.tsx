@@ -1,6 +1,6 @@
 import { Pencil, Plus, Search } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { SUPPRESSION_MAX_DAYS, SUPPRESSION_STATUSES, type SuppressionDto } from '@vulnfleet/shared';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { DataTable, rowClass, Td, Th, theadClass } from '@/components/dashboard/table';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ConfirmButton } from '@/components/ui/confirm-button';
 import { Field, FormError, Input } from '@/components/ui/input';
+import { NamespaceExclusions } from '@/features/settings/namespace-exclusions';
 import {
   useCreateSuppression,
   useDeleteSuppression,
@@ -276,7 +277,7 @@ function SuppressionRow({
   );
 }
 
-export function SettingsSuppressionsPage() {
+function VulnerabilitySuppressions() {
   const [status, setStatus] = useState<(typeof SUPPRESSION_STATUSES)[number]>('all');
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
@@ -286,14 +287,11 @@ export function SettingsSuppressionsPage() {
   return (
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Suppressions</h1>
-          <p className="max-w-3xl text-sm text-muted-foreground">
-            Accepted or not applicable vulnerabilities, left out of every number, list, chart, and
-            export until their expiry date. Expired suppressions stay listed for the record and can
-            be renewed.
-          </p>
-        </div>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          Accepted or not applicable vulnerabilities, left out of every number, list, chart, and
+          export until their expiry date. Expired suppressions stay listed for the record and can be
+          renewed.
+        </p>
         <Button
           aria-expanded={creating}
           onClick={() => {
@@ -396,6 +394,55 @@ export function SettingsSuppressionsPage() {
           )
         }
       </QueryState>
+    </div>
+  );
+}
+
+const TABS = [
+  { value: 'vulnerabilities', label: 'Vulnerabilities' },
+  { value: 'namespaces', label: 'Namespaces' },
+] as const;
+
+/** Suppressed vulnerabilities and excluded namespaces, one tab each (tab in the URL). */
+export function SettingsSuppressionsPage() {
+  const [search, setSearch] = useSearchParams();
+  const tab = search.get('tab') === 'namespaces' ? 'namespaces' : 'vulnerabilities';
+  return (
+    <div className="grid gap-6">
+      <div className="grid gap-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Suppressions</h1>
+        <div role="tablist" aria-label="Suppressions" className="flex gap-1 border-b">
+          {TABS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              id={`suppressions-tab-${item.value}`}
+              aria-selected={tab === item.value}
+              aria-controls={`suppressions-panel-${item.value}`}
+              onClick={() => {
+                setSearch(item.value === 'vulnerabilities' ? {} : { tab: item.value }, {
+                  replace: true,
+                });
+              }}
+              className={
+                tab === item.value
+                  ? '-mb-px border-b-2 border-primary px-3 py-2 text-sm font-medium'
+                  : '-mb-px border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground'
+              }
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        role="tabpanel"
+        id={`suppressions-panel-${tab}`}
+        aria-labelledby={`suppressions-tab-${tab}`}
+      >
+        {tab === 'namespaces' ? <NamespaceExclusions /> : <VulnerabilitySuppressions />}
+      </div>
     </div>
   );
 }

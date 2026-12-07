@@ -26,6 +26,9 @@ data:
   LOGIN_LOCK_MINUTES: {{ .Values.config.loginLockMinutes | quote }}
   DATABASE_POOL_MAX: {{ .Values.config.databasePoolMax | quote }}
   EXPORT_MAX_ROWS: {{ .Values.config.exportMaxRows | int64 | quote }}
+  EMAIL_REPORT_MAX_ROWS: {{ .Values.config.emailReport.maxRows | int64 | quote }}
+  EMAIL_REPORT_MAX_BYTES: {{ .Values.config.emailReport.maxBytes | int64 | quote }}
+  EMAIL_REPORTS_PER_HOUR: {{ .Values.config.emailReport.perUserPerHour | int64 | quote }}
   TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION: {{ .Values.tokenEncryptionActiveKeyVersion | quote }}
   CLUSTER_URL_ALLOW_LOOPBACK: 'false'
   SYNC_CONCURRENCY: {{ .Values.config.sync.concurrency | quote }}

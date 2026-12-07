@@ -115,6 +115,12 @@ export const routes: RouteObject[] = [
                 }),
               },
               {
+                path: 'email',
+                lazy: async () => ({
+                  Component: (await import('@/routes/settings-email-page')).SettingsEmailPage,
+                }),
+              },
+              {
                 path: 'suppressions',
                 lazy: async () => ({
                   Component: (await import('@/routes/settings-suppressions-page'))

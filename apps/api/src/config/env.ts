@@ -113,6 +113,12 @@ export const envSchema = z
       .default(67_108_864),
     /** Largest CSV export, in rows; larger requests are refused with 422. */
     EXPORT_MAX_ROWS: z.coerce.number().int().min(1).max(5_000_000).default(200_000),
+    /** Largest findings report sent by email, in rows; larger requests are refused with 422. */
+    EMAIL_REPORT_MAX_ROWS: z.coerce.number().int().min(1).max(200_000).default(20_000),
+    /** Largest CSV attachment of an emailed report, in bytes. */
+    EMAIL_REPORT_MAX_BYTES: z.coerce.number().int().min(65_536).max(52_428_800).default(10_485_760),
+    /** Reports one user may email per hour (across api replicas). */
+    EMAIL_REPORTS_PER_HOUR: z.coerce.number().int().min(1).max(1_000).default(20),
     RETENTION_DAILY_STATS_DAYS: z.coerce.number().int().min(1).max(3_650).default(400),
     RETENTION_DAILY_CVES_DAYS: z.coerce.number().int().min(1).max(3_650).default(90),
     RETENTION_SYNC_RUNS_DAYS: z.coerce.number().int().min(1).max(3_650).default(30),

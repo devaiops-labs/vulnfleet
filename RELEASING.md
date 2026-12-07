@@ -20,8 +20,8 @@ images and the Helm chart from it. Nothing is published from branches or pull re
 
    ```bash
    git switch main && git pull
-   git tag -a v0.4.0 -m "v0.4.0"
-   git push origin v0.4.0
+   git tag -a v0.5.0 -m "v0.5.0"
+   git push origin v0.5.0
    ```
 
 5. Follow the **Release images** run in Actions. Then create the GitHub release from the tag
@@ -34,8 +34,8 @@ images and the Helm chart from it. Nothing is published from branches or pull re
 2. Builds the three images for `linux/amd64` and scans them with Trivy (HIGH and CRITICAL
    with a fix fail the run). If any scan fails, nothing is published.
 3. Builds `linux/amd64` and `linux/arm64`, pushes to `ghcr.io/<owner>/vulnfleet-api`,
-   `vulnfleet-api-migrate`, and `vulnfleet-web` with the tags `0.4.0`, `0.4`, and `latest`
-   (`latest` is skipped for pre-releases such as `v0.4.0-rc.1`), with an SBOM and build
+   `vulnfleet-api-migrate`, and `vulnfleet-web` with the tags `0.5.0`, `0.5`, and `latest`
+   (`latest` is skipped for pre-releases such as `v0.5.0-rc.1`), with an SBOM and build
    provenance, and records a GitHub attestation for each image.
 4. Only after all three images were published: lints the chart, packages it with
    `helm package --version <tag> --app-version <tag>` (tag without `v`), pushes it to

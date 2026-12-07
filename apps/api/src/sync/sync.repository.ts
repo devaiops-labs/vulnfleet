@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type SyncStatus } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { isCounted, type VulnerabilityPolicy } from '../settings/vulnerability-policy.js';
+import {
+  excludedNamespacesOf,
+  isCounted,
+  type VulnerabilityPolicy,
+} from '../settings/vulnerability-policy.js';
 import type { CatalogEntry, NormalizedReport, ReportKey } from './trivy-report.js';
 
 /**
@@ -203,11 +207,14 @@ export class SyncRepository {
     runId: string,
     report: NormalizedReport,
     now: Date,
-    policy: Pick<VulnerabilityPolicy, 'severities' | 'suppressed'>,
+    policy: Pick<VulnerabilityPolicy, 'severities' | 'suppressed' | 'excludedNamespaces'>,
   ): Promise<number> {
+    // Cluster-scoped reports ('' namespace) are never excluded.
+    const excluded =
+      report.namespace !== '' && excludedNamespacesOf(policy, clusterId).includes(report.namespace);
     const findings = report.findings.map((finding) => ({
       ...finding,
-      counted: isCounted(policy, finding),
+      counted: !excluded && isCounted(policy, finding),
     }));
     const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     let fixable = 0;
@@ -237,6 +244,7 @@ export class SyncRepository {
         resourceName: report.resourceName,
         workloadKey: report.workloadKey,
         superseded: false,
+        excluded,
         resourceNamespace: report.resourceNamespace,
         containerName: report.containerName,
         imageId: image.id,
@@ -301,9 +309,11 @@ export class SyncRepository {
   /**
    * Brings the cluster's stored data in line with the policy, in one transaction:
    * 1. superseded reports: older revisions of a workload and container (docs/adr/0016);
-   * 2. findings.counted: counted severity, no active suppression, current report;
-   * 3. report counts, from counted findings only;
-   * 4. the fingerprint of the policy the data now reflects.
+   * 2. excluded reports: in a namespace excluded from the reports (docs/adr/0018);
+   * 3. findings.counted: counted severity, no active suppression, current report that is
+   *    not excluded;
+   * 4. report counts, from counted findings only;
+   * 5. the fingerprint of the policy the data now reflects.
    * Must run under the cluster lock. Returns the number of findings that changed.
    */
   async applyPolicy(clusterId: string, policy: VulnerabilityPolicy): Promise<number> {
@@ -317,6 +327,11 @@ export class SyncRepository {
           FROM vulnerability_reports WHERE "clusterId" = ${clusterId}::uuid
         ) s
         WHERE r.id = s.id AND r.superseded <> s.superseded`;
+      const excluded = excludedNamespacesOf(policy, clusterId);
+      await tx.$executeRaw`
+        UPDATE vulnerability_reports SET excluded = NOT excluded
+        WHERE "clusterId" = ${clusterId}::uuid
+          AND excluded <> (namespace <> '' AND namespace = ANY(${excluded}::text[]))`;
       const changed = await tx.$executeRaw`
         UPDATE findings f SET counted = NOT f.counted
         FROM vulnerability_reports r
@@ -324,6 +339,7 @@ export class SyncRepository {
           AND f.counted <> (
             f.severity = ANY(${policy.severities}::"Severity"[])
             AND NOT r.superseded
+            AND NOT r.excluded
             AND upper(f."vulnerabilityId") <> ALL(${policy.suppressed}::text[]))`;
       await tx.$executeRaw`
         UPDATE vulnerability_reports r SET
@@ -349,7 +365,7 @@ export class SyncRepository {
                r."findingCount", r."fixableCount")
               IS DISTINCT FROM (c.critical, c.high, c.medium, c.low, c.unknown, c.total, c.fixable)`;
       const reportCount = await tx.vulnerabilityReport.count({
-        where: { clusterId, superseded: false },
+        where: { clusterId, superseded: false, excluded: false },
       });
       const findingCount = await tx.finding.count({ where: { clusterId, counted: true } });
       await tx.cluster.update({
@@ -381,7 +397,7 @@ export class SyncRepository {
                 WHERE "clusterId" = ${clusterId}::uuid AND counted) p
           GROUP BY p.namespace
         ) u ON u.namespace = r.namespace
-        WHERE r."clusterId" = ${clusterId}::uuid AND NOT r.superseded
+        WHERE r."clusterId" = ${clusterId}::uuid AND NOT r.superseded AND NOT r.excluded
         GROUP BY r."clusterId", r.namespace`;
       await tx.$executeRaw`
         DELETE FROM daily_namespace_vulnerabilities
@@ -427,7 +443,9 @@ export class SyncRepository {
     const completed = outcome.status === 'SUCCESS' || outcome.status === 'PARTIAL';
     const [reportCount, findingCount] = await Promise.all([
       // What the dashboard shows: current reports and counted findings.
-      this.prisma.vulnerabilityReport.count({ where: { clusterId, superseded: false } }),
+      this.prisma.vulnerabilityReport.count({
+        where: { clusterId, superseded: false, excluded: false },
+      }),
       this.prisma.finding.count({ where: { clusterId, counted: true } }),
     ]);
     await this.prisma.$transaction([

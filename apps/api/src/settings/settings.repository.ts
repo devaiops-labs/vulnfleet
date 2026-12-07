@@ -37,7 +37,36 @@ function uniqueViolation(error: unknown): boolean {
         /vulnerability_suppressions_vulnerabilityId_key/.test(error.message);
 }
 
-/** Vulnerability settings and suppressions. */
+export class NamespaceExclusionExistsError extends Error {
+  constructor() {
+    super('Namespace exclusion already exists');
+    this.name = 'NamespaceExclusionExistsError';
+  }
+}
+
+export interface NamespaceExclusionRecord {
+  id: string;
+  clusterId: string | null;
+  namespace: string;
+  description: string | null;
+  createdAt: Date;
+  createdBy: string | null;
+  updatedAt: Date;
+  cluster: { name: string } | null;
+}
+
+const EXCLUSION_FIELDS = {
+  id: true,
+  clusterId: true,
+  namespace: true,
+  description: true,
+  createdAt: true,
+  createdBy: true,
+  updatedAt: true,
+  cluster: { select: { name: true } },
+} as const;
+
+/** Vulnerability settings, suppressions, and namespace exclusions. */
 @Injectable()
 export class SettingsRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -126,5 +155,75 @@ export class SettingsRepository {
 
   async deleteSuppression(id: string): Promise<void> {
     await this.prisma.vulnerabilitySuppression.delete({ where: { id } });
+  }
+
+  countNamespaceExclusions(): Promise<number> {
+    return this.prisma.namespaceExclusion.count();
+  }
+
+  listNamespaceExclusions(filter: { q?: string | undefined }): Promise<NamespaceExclusionRecord[]> {
+    const where: Prisma.NamespaceExclusionWhereInput = {};
+    if (filter.q) {
+      where.OR = [
+        { namespace: { contains: filter.q, mode: 'insensitive' } },
+        { description: { contains: filter.q, mode: 'insensitive' } },
+        { cluster: { name: { contains: filter.q, mode: 'insensitive' } } },
+      ];
+    }
+    return this.prisma.namespaceExclusion.findMany({
+      where,
+      select: EXCLUSION_FIELDS,
+      orderBy: [{ namespace: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  findNamespaceExclusion(id: string): Promise<NamespaceExclusionRecord | null> {
+    return this.prisma.namespaceExclusion.findUnique({ where: { id }, select: EXCLUSION_FIELDS });
+  }
+
+  async clusterExists(id: string): Promise<boolean> {
+    return (await this.prisma.cluster.count({ where: { id } })) > 0;
+  }
+
+  async createNamespaceExclusion(data: {
+    id: string;
+    clusterId: string | null;
+    namespace: string;
+    description: string | null;
+    createdById: string | null;
+    createdBy: string;
+  }): Promise<NamespaceExclusionRecord> {
+    try {
+      return await this.prisma.namespaceExclusion.create({
+        data: { ...data, updatedById: data.createdById },
+        select: EXCLUSION_FIELDS,
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError
+          ? error.code === 'P2002'
+          : error instanceof Error &&
+            /namespace_exclusions_clusterId_namespace_key/.test(error.message)
+      ) {
+        throw new NamespaceExclusionExistsError();
+      }
+      throw error;
+    }
+  }
+
+  updateNamespaceExclusion(
+    id: string,
+    data: { description: string | null },
+    userId: string | null,
+  ): Promise<NamespaceExclusionRecord> {
+    return this.prisma.namespaceExclusion.update({
+      where: { id },
+      data: { ...data, updatedById: userId },
+      select: EXCLUSION_FIELDS,
+    });
+  }
+
+  async deleteNamespaceExclusion(id: string): Promise<void> {
+    await this.prisma.namespaceExclusion.delete({ where: { id } });
   }
 }

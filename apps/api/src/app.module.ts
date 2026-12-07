@@ -8,6 +8,7 @@ import { LoggerModule } from './common/logger.module.js';
 import { ConfigModule } from './config/config.module.js';
 import { CryptoModule } from './crypto/crypto.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { EmailModule } from './email/email.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
@@ -33,6 +34,7 @@ import { SsoModule } from './sso/sso.module.js';
     GroupsModule,
     BrandingModule,
     SettingsModule,
+    EmailModule,
   ],
 })
 export class AppModule {}

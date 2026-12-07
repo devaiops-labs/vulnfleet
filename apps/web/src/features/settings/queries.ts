@@ -1,6 +1,18 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  adminEmailSettingsSchema,
   adminSsoSettingsSchema,
+  emailStatusSchema,
+  emailTestResultSchema,
+  findingsReportResultSchema,
+  namespaceExclusionListSchema,
+  namespaceExclusionSchema,
+  type CreateNamespaceExclusionInput,
+  type NamespaceExclusionListQuery,
+  type UpdateNamespaceExclusionInput,
+  type SendFindingsReportBody,
+  type TestEmailSettingsBody,
+  type UpdateEmailSettingsBody,
   adminVulnerabilitySettingsSchema,
   SEVERITIES,
   suppressionListSchema,
@@ -147,5 +159,103 @@ export function useTestSsoConnection() {
   return useMutation({
     mutationFn: (input: TestSsoConnectionInput) =>
       sendJson('POST', '/api/v1/admin/settings/sso/test', input, ssoTestResultSchema),
+  });
+}
+
+// ─── Namespace exclusions (docs/adr/0018) ────────────────────────
+
+export function useNamespaceExclusions(query: NamespaceExclusionListQuery) {
+  return useQuery({
+    queryKey: ['admin', 'namespace-exclusions', query],
+    queryFn: ({ signal }) =>
+      fetchJson(
+        `/api/v1/admin/namespace-exclusions${toQueryString({ q: query.q || undefined })}`,
+        namespaceExclusionListSchema,
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The form sends what the user typed; the API trims and lower-cases it. */
+export function useCreateNamespaceExclusion() {
+  return useSettingsMutation((input: CreateNamespaceExclusionInput) =>
+    sendJson('POST', '/api/v1/admin/namespace-exclusions', input, namespaceExclusionSchema),
+  );
+}
+
+export function useUpdateNamespaceExclusion() {
+  return useSettingsMutation(({ id, ...input }: UpdateNamespaceExclusionInput & { id: string }) =>
+    sendJson(
+      'PATCH',
+      `/api/v1/admin/namespace-exclusions/${encodeURIComponent(id)}`,
+      input,
+      namespaceExclusionSchema,
+    ),
+  );
+}
+
+export function useDeleteNamespaceExclusion() {
+  return useSettingsMutation((id: string) =>
+    sendJson('DELETE', `/api/v1/admin/namespace-exclusions/${encodeURIComponent(id)}`),
+  );
+}
+
+// ─── Email (docs/adr/0019) ───────────────────────────────────────
+
+const EMAIL_KEY = ['admin', 'settings', 'email'] as const;
+const EMAIL_STATUS_KEY = ['settings', 'email'] as const;
+
+/** Whether reports can be emailed, for every signed-in user. */
+export function useEmailStatus() {
+  return useQuery({
+    queryKey: EMAIL_STATUS_KEY,
+    queryFn: ({ signal }) => fetchJson('/api/v1/settings/email', emailStatusSchema, { signal }),
+    staleTime: 60_000,
+  });
+}
+
+export function useAdminEmailSettings() {
+  return useQuery({
+    queryKey: EMAIL_KEY,
+    queryFn: ({ signal }) =>
+      fetchJson('/api/v1/admin/settings/email', adminEmailSettingsSchema, { signal }),
+  });
+}
+
+function useEmailMutation<TVariables, TResult>(fn: (variables: TVariables) => Promise<TResult>) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: EMAIL_KEY }),
+        client.invalidateQueries({ queryKey: EMAIL_STATUS_KEY }),
+      ]);
+    },
+  });
+}
+
+export function useSaveEmailSettings() {
+  return useEmailMutation((input: UpdateEmailSettingsBody) =>
+    sendJson('PUT', '/api/v1/admin/settings/email', input, adminEmailSettingsSchema),
+  );
+}
+
+export function useRemoveEmailSettings() {
+  return useEmailMutation(() => sendJson('DELETE', '/api/v1/admin/settings/email'));
+}
+
+export function useTestEmailSettings() {
+  return useMutation({
+    mutationFn: (input: TestEmailSettingsBody) =>
+      sendJson('POST', '/api/v1/admin/settings/email/test', input, emailTestResultSchema),
+  });
+}
+
+export function useSendFindingsReport() {
+  return useMutation({
+    mutationFn: (input: SendFindingsReportBody) =>
+      sendJson('POST', '/api/v1/findings/email', input, findingsReportResultSchema),
   });
 }

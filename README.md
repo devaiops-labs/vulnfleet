@@ -36,7 +36,7 @@ example Keycloak), and each user only sees the clusters and namespaces granted t
 > by Aqua Security. "Trivy" is a trademark of its owner.
 
 <p align="center">
-  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the fleet overview and its cluster picker, findings searched and filtered by severity, a vulnerability's detail, images, and the System area (groups, severity levels, suppressions), ending in the dark theme" width="100%"></a>
+  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the fleet overview and its cluster picker, findings searched and filtered by severity, a findings report of one namespace sent by email, a vulnerability's detail, images, and the System area (groups, severity levels, suppressions, namespace exclusions, email), ending in the dark theme" width="100%"></a>
 </p>
 
 ## Contents
@@ -79,7 +79,8 @@ history, and shows each team only what belongs to them.
 - **Drill-down** by cluster and namespace, including cluster-scoped reports (nodes, control plane).
 - **Findings**: every vulnerability occurrence with its package and ecosystem (from the
   package URL), installed and fixed versions, workload, image, and OS. Filter by cluster,
-  namespace, severity, fix availability, or free text, and export to CSV.
+  namespace, severity, fix availability, or free text, export to CSV, or email the findings
+  of one namespace of one cluster as a CSV report.
 - **Vulnerabilities**: each CVE once, with where it occurs and every affected package version.
 - **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
 - **Shareable views**: filters live in the URL.
@@ -94,8 +95,14 @@ history, and shows each team only what belongs to them.
   default). Totals, lists, charts, and exports follow the setting.
 - **Suppressions**: leave an accepted or not applicable CVE out of every number until an
   expiry date, with an optional reason. It is counted again when the date passes.
+- **Namespace exclusions**: leave a whole namespace (platform components, test workloads) out
+  of every number, list, chart, and export, in one cluster or in every cluster.
+- **Email reports**: with an SMTP server configured in the portal, anyone can email the
+  findings of a namespace they can see, filtered, as a report in the body of the message
+  (totals by severity and a table of the 50 most severe findings, with a link to the full
+  report in the portal) and every finding in a CSV attachment.
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
-  (branding, severity levels, suppressions) behind one menu entry.
+  (branding, severity levels, suppressions, single sign-on, email) behind one menu entry.
 - **Audit log** of every sign-in, change, and export.
 - **Branding**: product name, tagline, sign-in message, footer, accent color, logos, and favicon,
   changed from the UI.
@@ -106,21 +113,25 @@ history, and shows each team only what belongs to them.
 
 All screenshots show fictional demo data.
 
-| Findings                                                                                                               | Vulnerability detail                                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)                              | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png)         |
-| **Images**                                                                                                             | **Cluster**                                                                                                             |
-| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                                    | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                                  |
-| **Group grants and members**                                                                                           | **Audit log**                                                                                                           |
-| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)                           | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                            |
-| **Severity levels**                                                                                                    | **Suppressions**                                                                                                        |
-| [![Severity levels](docs/images/screenshots/settings-severities.png)](docs/images/screenshots/settings-severities.png) | [![Suppressions](docs/images/screenshots/settings-suppressions.png)](docs/images/screenshots/settings-suppressions.png) |
-| **System: clusters**                                                                                                   | **System: users**                                                                                                       |
-| [![System: clusters](docs/images/screenshots/admin-clusters.png)](docs/images/screenshots/admin-clusters.png)          | [![System: users](docs/images/screenshots/admin-users.png)](docs/images/screenshots/admin-users.png)                    |
-| **Dark theme**                                                                                                         | **Sign-in**                                                                                                             |
-| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                      |
-| **System: single sign on**                                                                                             | **Sign-in with Keycloak**                                                                                               |
-| [![Single sign on](docs/images/screenshots/settings-sso.png)](docs/images/screenshots/settings-sso.png)                | [![Sign-in with Keycloak](docs/images/screenshots/login-sso.png)](docs/images/screenshots/login-sso.png)                |
+| Findings                                                                                                               | Vulnerability detail                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)                              | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png)             |
+| **Images**                                                                                                             | **Cluster**                                                                                                                 |
+| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                                    | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                                      |
+| **Group grants and members**                                                                                           | **Audit log**                                                                                                               |
+| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)                           | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                                |
+| **Severity levels**                                                                                                    | **Suppressions**                                                                                                            |
+| [![Severity levels](docs/images/screenshots/settings-severities.png)](docs/images/screenshots/settings-severities.png) | [![Suppressions](docs/images/screenshots/settings-suppressions.png)](docs/images/screenshots/settings-suppressions.png)     |
+| **System: clusters**                                                                                                   | **System: users**                                                                                                           |
+| [![System: clusters](docs/images/screenshots/admin-clusters.png)](docs/images/screenshots/admin-clusters.png)          | [![System: users](docs/images/screenshots/admin-users.png)](docs/images/screenshots/admin-users.png)                        |
+| **Dark theme**                                                                                                         | **Sign-in**                                                                                                                 |
+| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                          |
+| **Email a findings report**                                                                                            | **Namespace exclusions**                                                                                                    |
+| [![Email a findings report](docs/images/screenshots/findings-email.png)](docs/images/screenshots/findings-email.png)   | [![Namespace exclusions](docs/images/screenshots/settings-namespaces.png)](docs/images/screenshots/settings-namespaces.png) |
+| **System: email (SMTP)**                                                                                               | **System: single sign on**                                                                                                  |
+| [![System: email](docs/images/screenshots/settings-email.png)](docs/images/screenshots/settings-email.png)             | [![Single sign on](docs/images/screenshots/settings-sso.png)](docs/images/screenshots/settings-sso.png)                     |
+| **Sign-in with Keycloak**                                                                                              |                                                                                                                             |
+| [![Sign-in with Keycloak](docs/images/screenshots/login-sso.png)](docs/images/screenshots/login-sso.png)               |                                                                                                                             |
 
 More in [`docs/images/screenshots`](docs/images/screenshots).
 
@@ -277,6 +288,8 @@ gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.5.0 --owner de
        to: [{ ipBlock: { cidr: 10.20.0.5/32 } }] # your PostgreSQL
      clusterApis:
        to: [{ ipBlock: { cidr: 10.30.0.0/16 } }] # API servers of the monitored clusters
+     smtp: # only with email enabled in System > Settings > Email
+       to: [{ ipBlock: { cidr: 10.40.0.25/32 } }] # your SMTP server (ports 587 and 465)
    ```
 
 3. Install (Helm 3.8 or later). The install notes print the command that creates the first
@@ -386,15 +399,15 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 
 ## Users, groups, and permissions
 
-| Role                    | Sees                         | Can do                                                                             |
-| ----------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
-| **Platform admin**      | Every cluster and namespace  | Everything in **System**: clusters, users, groups, grants, audit log, and settings |
-| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV               |
-| **User without groups** | Nothing                      | Sign in                                                                            |
+| Role                    | Sees                         | Can do                                                                              |
+| ----------------------- | ---------------------------- | ----------------------------------------------------------------------------------- |
+| **Platform admin**      | Every cluster and namespace  | Everything in **System**: clusters, users, groups, grants, audit log, and settings  |
+| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV; email reports |
+| **User without groups** | Nothing                      | Sign in                                                                             |
 
 Administration lives in **System** (main menu, platform admins only), with a side menu:
 Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions, Single
-sign on).
+sign on, Email).
 
 1. **Users**: admins create local users with a temporary password that must be changed at
    first sign-in. Single sign-on users appear at their first sign-in. Every new user, local
@@ -407,7 +420,7 @@ Access is the union of all of a user's groups and applies from the next request.
 
 ### What is counted
 
-Two installation-wide settings, under **System > Settings**, decide what every user sees.
+Three installation-wide settings, under **System > Settings**, decide what every user sees.
 They apply to totals, lists, rankings, charts, searches, and CSV exports alike:
 
 - **Severity levels**: the counted severities. Critical and High by default; Medium, Low,
@@ -417,6 +430,10 @@ They apply to totals, lists, rankings, charts, searches, and CSV exports alike:
   optional description. While active, the vulnerability is left out everywhere, in every
   cluster. After the expiry date it is counted again; expired suppressions stay listed and
   can be renewed. Every change is in the audit log.
+- **Namespace exclusions** (Suppressions page, **Namespaces** tab): a namespace left out
+  everywhere, in one cluster or in every cluster (including clusters registered later), with
+  an optional description. Its reports keep being collected, so removing the exclusion
+  brings them back at once. A user whose grants only cover excluded namespaces sees nothing.
 
 The collector applies a change to the stored data within one tick (15 seconds by default),
 without contacting the clusters; the Severity levels page shows when that is done. Trend
@@ -440,6 +457,29 @@ location, counts once. Details in [ADR 0016](docs/adr/0016-latest-report-per-wor
 (`node dist/cli.js users create --username admin --admin` in the api container). Every other
 platform admin, local or single sign-on, is promoted explicitly in **System > Users**; signing
 in through Keycloak never grants a role.
+
+### Email reports
+
+A platform admin sets up outgoing email in **System > Settings > Email**: the SMTP server
+and port, the security (STARTTLS, TLS, or none for a local relay; credentials are only sent
+over TLS), an optional user name and password, the sender, and optionally the domains reports
+may be sent to. **Send test message** tries the values in the form before saving. The
+password is encrypted with `TOKEN_ENCRYPTION_KEYS` and never shown again or returned by the
+API, and TLS certificates are always verified (a private CA goes in `NODE_EXTRA_CA_CERTS`).
+With the Helm chart and its NetworkPolicies on, the api needs `networkPolicy.smtp.to`.
+
+On the **Findings** page, select a cluster **and** a namespace (both are required, to keep
+reports small), set any other filter, add an optional note, and choose **Email report**. The
+recipient gets the report in the body of the message, styled like the Findings page: the
+cluster, namespace, and filters, the totals by severity and fixable findings, and a table of
+the 50 most severe findings with the columns **Severity**, **Vulnerability**, **Package**,
+**Workload**, and **Image**. Below the table, a button opens the full report in the portal
+(with `PUBLIC_URL` set). The message also has a plain-text version for mail clients without
+HTML, and every matching finding in a CSV attachment with the same columns as the export.
+Reports only cover what the
+sender can see, are limited in size and per person and hour (`EMAIL_REPORT_MAX_ROWS`,
+`EMAIL_REPORT_MAX_BYTES`, `EMAIL_REPORTS_PER_HOUR`), and each one is in the audit log with
+its recipient and filters.
 
 ### Single sign-on (Keycloak)
 
@@ -497,6 +537,9 @@ and comments is in [`.env.example`](.env.example); the Helm chart maps them to v
 | `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                          |
 | `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                   |
 | `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                         |
+| `EMAIL_REPORT_MAX_ROWS`                           | `20000`                     | Largest findings report sent by email, in rows.                                             |
+| `EMAIL_REPORT_MAX_BYTES`                          | `10485760`                  | Largest CSV attachment of an emailed report (10 MB).                                        |
+| `EMAIL_REPORTS_PER_HOUR`                          | `20`                        | Reports one person may email per hour.                                                      |
 | `RETENTION_*_DAYS`                                | `400` / `90` / `30` / `365` | Retention of daily stats, daily CVE sets, sync runs, and audit events.                      |
 | `METRICS_ENABLED`                                 | `true`                      | Prometheus metrics on the api and collector ports.                                          |
 | `API_DOCS_ENABLED`                                | `true`                      | OpenAPI UI at `/api/docs`.                                                                  |
@@ -588,13 +631,17 @@ Done ([changelog](CHANGELOG.md)):
   key figures with sparklines, leaderboards), counters for the filters on the
   Vulnerabilities and Images pages, a footer editable in the branding, and a clean sign-in
   page when a session expires.
+- 0.5.0: namespace exclusions (per cluster or fleet-wide), outgoing email configured in the
+  portal, and findings reports of a namespace sent by email.
 
 Planned or under consideration (contributions welcome):
 
 - Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
-- Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings
+- Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings, and
+  scheduled email reports
 - Group sync from OIDC claims
-- Suppressions scoped to a cluster, namespace, image, or package
+- Suppressions scoped to a cluster, namespace, image, or package (whole namespaces can be
+  excluded since 0.5.0)
 - Read-only API tokens for automation
 - Faster search on very large fleets (`pg_trgm` index, summary tables)
 
@@ -638,10 +685,10 @@ successful sync is older than three intervals.
 <details>
 <summary><strong>Why do I see fewer vulnerabilities than the Trivy Operator reports?</strong></summary>
 
-Three reasons, all on purpose: only the counted severity levels are shown (Critical and High
+Four reasons, all on purpose: only the counted severity levels are shown (Critical and High
 by default, see **System > Settings > Severity levels**), suppressed vulnerabilities are left
-out until their expiry date, and only the newest report of each workload counts (older
-Deployment revisions are not deployed anymore). See [What is counted](#what-is-counted).
+out until their expiry date, excluded namespaces are left out, and only the newest report of
+each workload counts (older Deployment revisions are not deployed anymore). See [What is counted](#what-is-counted).
 
 </details>
 

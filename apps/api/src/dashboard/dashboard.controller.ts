@@ -44,32 +44,8 @@ import { AuditService } from '../audit/audit.service.js';
 import { CurrentPrincipal } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
-import { csvRow } from './csv.js';
+import { FINDING_CSV_HEADER, findingCsvRow } from './csv.js';
 import { DashboardService, toFindingDto } from './dashboard.service.js';
-
-const CSV_COLUMNS = [
-  'cluster',
-  'namespace',
-  'resource_kind',
-  'resource_name',
-  'container',
-  'image',
-  'vulnerability_id',
-  'severity',
-  'score',
-  'package',
-  'ecosystem',
-  'package_purl',
-  'installed_version',
-  'fixed_version',
-  'fix_available',
-  'title',
-  'link',
-  'published_at',
-  'last_modified_at',
-  'os',
-  'scanned_at',
-] as const;
 
 /**
  * Dashboard queries for any authenticated user. Every handler resolves the caller's
@@ -137,39 +113,11 @@ export class DashboardController {
       `attachment; filename="vulnfleet-findings-${date}.csv"`,
     );
     response.setHeader('Cache-Control', 'no-store');
-    // UTF-8 BOM so spreadsheet tools detect the encoding.
-    response.write(`\uFEFF${csvRow(CSV_COLUMNS)}`);
+    response.write(FINDING_CSV_HEADER);
     let rows = 0;
     try {
       for await (const batch of batches) {
-        const chunk = batch
-          .map(toFindingDto)
-          .map((f) =>
-            csvRow([
-              f.clusterName,
-              f.namespace,
-              f.resourceKind,
-              f.resourceName,
-              f.containerName,
-              f.image,
-              f.vulnerabilityId,
-              f.severity,
-              f.score,
-              f.packageName,
-              f.packageEcosystem,
-              f.packagePurl,
-              f.installedVersion,
-              f.fixedVersion,
-              f.hasFix ? 'yes' : 'no',
-              f.title,
-              f.primaryLink,
-              f.publishedAt,
-              f.lastModifiedAt,
-              f.os,
-              f.scannedAt,
-            ]),
-          )
-          .join('');
+        const chunk = batch.map(toFindingDto).map(findingCsvRow).join('');
         rows += batch.length;
         if (!response.write(chunk)) {
           await new Promise<void>((resolve) => response.once('drain', resolve));

@@ -7,8 +7,39 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-07
+
+Namespaces can be left out of the reports, outgoing email is configured in the portal, and
+the findings of a namespace can be sent by email. The Helm chart is published as an OCI
+artifact, with simpler defaults and Gateway API support.
+
 ### Added
 
+- **Namespace exclusions**: a new **Namespaces** tab in System > Settings > Suppressions
+  leaves a whole namespace out of every number, list, ranking, chart, filter, search, CSV
+  export, and emailed report, in one cluster or in every cluster (including clusters
+  registered later), with an optional description. Like severity levels and suppressions,
+  the collector applies a change within one tick, reports keep being collected, and removing
+  the exclusion brings the namespace back. Every change is audited
+  ([ADR 0018](docs/adr/0018-namespace-exclusions.md)).
+- **Email (SMTP) settings**: System > Settings > Email configures the mail server (host,
+  port, STARTTLS, TLS, or none for a local relay), an optional user name and password, the
+  sender, and optionally the domains reports may be sent to. **Send test message** tries the
+  values before saving. The password is encrypted like cluster tokens and never returned;
+  certificates are always verified ([ADR 0019](docs/adr/0019-email-reports.md)).
+- **Findings reports by email**: on the Findings page, once a cluster and a namespace are
+  selected, **Email report** sends the findings that match the filters to one address. The
+  report is in the body of the message, styled like the Findings page: totals by severity and
+  a table of the 50 most severe findings (Severity, Vulnerability, Package, Workload, Image),
+  with a button to the full report in the portal. A plain-text version goes in the same
+  message, and every finding goes in a CSV attachment (the export's columns). Reports only cover what the sender can see, are limited to 20,000 rows and 10 MB and
+  to 20 per person and hour (`EMAIL_REPORT_MAX_ROWS`, `EMAIL_REPORT_MAX_BYTES`,
+  `EMAIL_REPORTS_PER_HOUR`, also `config.emailReport` in the chart), and are audited with
+  their recipient and filters.
+- Helm: `networkPolicy.smtp` opens the api (only) to the SMTP server when the
+  NetworkPolicies are on.
+- The overview says how many namespaces are excluded, next to the suppressed
+  vulnerabilities.
 - **Helm chart published as OCI**: every release tag now also publishes the chart to
   `oci://ghcr.io/devaiops-labs/charts/vulnfleet`, with the chart `version` and `appVersion`
   set from the tag, and a build provenance attestation for the chart digest
@@ -35,6 +66,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Release workflow: the version check also requires the chart `version` in `Chart.yaml` to
   match the tag, and the chart is published only after all three images were.
 
+### Fixed
+
+- CI: the lint job failed on `scripts/helm-test.ts` (an unnecessary `String()` conversion
+  flagged by `@typescript-eslint/no-unnecessary-type-conversion`), so the last commit of 0.4
+  on `main` was red even though the chart and the images were fine.
+
 ### Upgrade notes
 
 - **NetworkPolicies**: if you relied on the old default, set `networkPolicy.enabled: true`
@@ -44,6 +81,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Trusted proxies**: set `web.trustedProxies` to your controller's pod network (or `''`)
   if clients in private ranges reach the web pods directly and could forge
   `X-Forwarded-For`.
+- **Database migration** `20261208120000_v0_5_namespace_exclusions_email` adds the
+  `namespace_exclusions` and `email_settings` tables and `vulnerability_reports.excluded`.
+  It runs in the migrate Job (Helm) or `pnpm db:migrate`, before the new api and collector
+  start. Nothing is recomputed until an exclusion is added.
+- **Email**: with the NetworkPolicies on, add your SMTP server to `networkPolicy.smtp.to`
+  before enabling email in the portal.
 
 ## [0.4.0] - 2026-12-06
 
@@ -318,7 +361,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.0...v0.2.1

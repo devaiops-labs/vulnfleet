@@ -1,5 +1,5 @@
 import { CheckCircle2, CircleAlert, LogIn, TriangleAlert } from 'lucide-react';
-import { useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useState, type SyntheticEvent } from 'react';
 import {
   SSO_BUTTON_LABEL_MAX,
   SSO_DEFAULT_BUTTON_LABEL,
@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/confirm-button';
 import { Field, FormError, Input } from '@/components/ui/input';
+import { Checkbox, Section } from '@/components/ui/settings-section';
 import {
   useAdminSsoSettings,
   useRemoveSsoSettings,
@@ -46,63 +47,6 @@ function initialState(data: AdminSsoSettingsDto): FormState {
     buttonLabel: provider?.buttonLabel ?? SSO_DEFAULT_BUTTON_LABEL,
     autoRedirect: provider?.autoRedirect ?? false,
   };
-}
-
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="grid gap-4 rounded-lg border p-4">
-      <div className="grid gap-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {description && <p className="text-sm text-muted-foreground">{description}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Checkbox({
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  hint: ReactNode;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label
-      className={cn(
-        'flex items-start gap-3 rounded-md border p-3 has-[:checked]:border-foreground/40 has-[:checked]:bg-accent/50',
-        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer',
-      )}
-    >
-      <input
-        type="checkbox"
-        className="mt-1 size-4"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => {
-          onChange(event.target.checked);
-        }}
-      />
-      <span className="grid gap-0.5">
-        <span className="text-sm font-medium">{label}</span>
-        <span className="text-xs text-muted-foreground">{hint}</span>
-      </span>
-    </label>
-  );
 }
 
 const STEP_LABEL = { discovery: 'Discovery document', client: 'Client ID and secret' };

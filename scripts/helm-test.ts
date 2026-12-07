@@ -19,8 +19,9 @@ const HELM_IMAGE =
   'alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const chart = join(root, 'deploy', 'helm', 'vulnfleet');
+// A bare YAML version such as `1.0` parses as a number: keep the String() conversion.
 const appVersion = String(
-  (parse(readFileSync(join(chart, 'Chart.yaml'), 'utf8')) as { appVersion: string }).appVersion,
+  (parse(readFileSync(join(chart, 'Chart.yaml'), 'utf8')) as { appVersion: unknown }).appVersion,
 );
 // Network policies are off by default: the minimal checks turn them on with a database and
 // one cluster API range.
@@ -165,6 +166,7 @@ function checkWorkloads(manifests: Manifest[], label: string): void {
   assert.equal(get(config, 'data', 'AUTH_MODE'), 'session');
   assert.equal(get(config, 'data', 'SESSION_COOKIE_SECURE'), 'true');
   assert.equal(get(config, 'data', 'CLUSTER_URL_ALLOW_LOOPBACK'), 'false');
+  assert.match(String(get(config, 'data', 'EMAIL_REPORT_MAX_ROWS')), /^\d+$/);
   const configText = JSON.stringify(config);
   for (const secret of ['DATABASE_URL', 'TOKEN_ENCRYPTION_KEYS', 'OIDC_CLIENT_SECRET']) {
     assert.ok(!configText.includes(`"${secret}"`), `${secret} is not in the ConfigMap`);
@@ -201,13 +203,19 @@ function checkNetworkPolicies(manifests: Manifest[]): void {
           : 'selector',
       ),
     );
-  assert.deepEqual(cidrs(byName.get('vf-vulnfleet-api')), ['10.20.0.5/32', '203.0.113.10/32']);
+  assert.deepEqual(cidrs(byName.get('vf-vulnfleet-api')), [
+    '10.20.0.5/32',
+    '203.0.113.10/32',
+    '203.0.113.25/32',
+  ]);
   assert.ok(
     !cidrs(byName.get('vf-vulnfleet-api')).some(
       (cidr) => cidr.startsWith('10.30.') || cidr.startsWith('198.51.100.'),
     ),
   );
-  pass('network: the api reaches the database and the OIDC issuer, never a cluster');
+  pass(
+    'network: the api reaches the database, the OIDC issuer, and the SMTP server, never a cluster',
+  );
 
   assert.deepEqual(cidrs(byName.get('vf-vulnfleet-collector')), [
     '10.20.0.5/32',
@@ -289,6 +297,27 @@ function checkMinimal(manifests: Manifest[]): void {
   assert.equal((withIdp.get('vf-vulnfleet-api')?.['egress'] as Json[]).length, 2);
   pass('minimal with network policies: networkPolicy.oidc opens the api to the identity provider');
 
+  // Email is configured in the portal (0.5): listing the SMTP server opens the api to it,
+  // and the collector stays closed to it.
+  const withSmtp = policies(
+    render('minimal-values.yaml', [
+      ...minimalPolicies,
+      '--set',
+      'networkPolicy.smtp.to[0].ipBlock.cidr=203.0.113.25/32',
+    ]),
+  );
+  const smtpEgress = withSmtp.get('vf-vulnfleet-api')?.['egress'] as Json[];
+  assert.equal(smtpEgress.length, 2);
+  assert.deepEqual(
+    (smtpEgress[1]?.['ports'] as Json[]).map((port) => port['port']),
+    [587, 465],
+  );
+  assert.ok(
+    !JSON.stringify(withSmtp.get('vf-vulnfleet-collector')).includes('203.0.113.25'),
+    'the collector does not reach the SMTP server',
+  );
+  pass('minimal with network policies: networkPolicy.smtp opens the api to the SMTP server');
+
   const withoutDestinations = render('minimal-values.yaml', [
     ...minimalPolicies,
     '--set',
@@ -313,7 +342,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.4.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.5.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');

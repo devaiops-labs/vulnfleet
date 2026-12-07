@@ -26,6 +26,16 @@ api and migrate images fail the CI scan. The api Dockerfile now runs `apk upgrad
 time like the web one (same `ALPINE_UPGRADE` switch), and a pnpm override raises
 `cross-spawn` to 7.1.2.
 
+Update for 0.5.0 (2026-12-07): emailed findings reports and SMTP settings are covered by
+`pnpm test` (`email.integration.test.ts`, `mailer.test.ts`, `findings-report-template.test.ts`):
+a cluster or namespace outside the sender's scope answers 404 and sends nothing; recipients
+outside the allowed domains answer 422; the hourly limit answers 429; credentials are never
+sent without TLS and certificates are always verified; link-local and metadata hosts are
+refused; the SMTP password is never returned; SMTP errors answer 502 without details; every
+value in the HTML body is escaped and links only point to `PUBLIC_URL`. Namespace exclusions
+are covered by `namespace-exclusions.integration.test.ts` (admin only, out of every count,
+list, and export). `pnpm test:helm`: 35 checks, including the api's SMTP egress policy.
+
 ## Load test
 
 `pnpm test:load` seeds a synthetic fleet through the real collector (fake Kubernetes API),

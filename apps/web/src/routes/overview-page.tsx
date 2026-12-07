@@ -14,12 +14,12 @@ import { useVulnerabilitySettings } from '@/features/settings/queries';
 import { formatNumber } from '@/lib/format';
 import { SEVERITY_LABEL } from '@/lib/severity';
 
-/** What the numbers include: counted severities and suppressions (docs/adr/0015). */
+/** What the numbers include: counted severities, suppressions, and namespace exclusions. */
 function CountingNote() {
   const settings = useVulnerabilitySettings();
   const me = useCurrentUser();
   if (!settings.data) return null;
-  const { severities, activeSuppressions } = settings.data;
+  const { severities, activeSuppressions, namespaceExclusions } = settings.data;
   const labels = severities.map((severity) => SEVERITY_LABEL[severity]);
   const list =
     labels.length <= 1
@@ -30,6 +30,8 @@ function CountingNote() {
       Counting {severities.length === 5 ? 'every severity' : `${list} vulnerabilities`}
       {activeSuppressions > 0 &&
         `, without ${formatNumber(activeSuppressions)} suppressed ${activeSuppressions === 1 ? 'vulnerability' : 'vulnerabilities'}`}
+      {namespaceExclusions > 0 &&
+        `${activeSuppressions > 0 ? ' and' : ', without'} ${formatNumber(namespaceExclusions)} excluded ${namespaceExclusions === 1 ? 'namespace' : 'namespaces'}`}
       .{' '}
       {me.data?.isPlatformAdmin && (
         <Link to="/system/settings/severities" className="underline underline-offset-2">

@@ -1,6 +1,7 @@
 import {
   EyeOff,
   KeyRound,
+  Mail,
   Palette,
   ScrollText,
   Server,
@@ -36,6 +37,7 @@ export const SYSTEM_NAV: readonly { title?: string; items: readonly SystemNavIte
       { to: '/system/settings/severities', label: 'Severity levels', icon: SlidersHorizontal },
       { to: '/system/settings/suppressions', label: 'Suppressions', icon: EyeOff },
       { to: '/system/settings/sso', label: 'Single sign on', icon: KeyRound },
+      { to: '/system/settings/email', label: 'Email', icon: Mail },
     ],
   },
 ];

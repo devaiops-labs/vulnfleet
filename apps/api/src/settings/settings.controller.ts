@@ -17,7 +17,17 @@ import { ApiBody, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/
 import type { Request } from 'express';
 import {
   adminVulnerabilitySettingsSchema,
+  createNamespaceExclusionSchema,
   createSuppressionSchema,
+  namespaceExclusionListQuerySchema,
+  namespaceExclusionListSchema,
+  namespaceExclusionSchema,
+  updateNamespaceExclusionSchema,
+  type CreateNamespaceExclusionInput,
+  type NamespaceExclusionDto,
+  type NamespaceExclusionListDto,
+  type NamespaceExclusionListQuery,
+  type UpdateNamespaceExclusionInput,
   suppressionListQuerySchema,
   suppressionListSchema,
   suppressionSchema,
@@ -133,5 +143,62 @@ export class SuppressionsController {
     @Req() request: Request,
   ): Promise<void> {
     return this.settings.deleteSuppression(id, { principal, request });
+  }
+}
+
+@ApiTags('admin: settings')
+@PlatformAdminOnly()
+@Controller('admin/namespace-exclusions')
+export class NamespaceExclusionsController {
+  constructor(@Inject(SettingsService) private readonly settings: SettingsService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List namespaces excluded from the reports' })
+  @ApiResponse({ status: 200, schema: openApiSchema(namespaceExclusionListSchema) })
+  list(
+    @Query(zod(namespaceExclusionListQuerySchema)) query: NamespaceExclusionListQuery,
+  ): Promise<NamespaceExclusionListDto> {
+    return this.settings.listNamespaceExclusions(query);
+  }
+
+  @Post()
+  @ApiOperation({
+    summary: 'Exclude a namespace from the reports, in one cluster or in every cluster',
+  })
+  @ApiHeader(CSRF)
+  @ApiBody({ schema: openApiSchema(createNamespaceExclusionSchema, 'input') })
+  @ApiResponse({ status: 201, schema: openApiSchema(namespaceExclusionSchema) })
+  create(
+    @Body(zod(createNamespaceExclusionSchema)) body: CreateNamespaceExclusionInput,
+    @CurrentPrincipal() principal: Principal,
+    @Req() request: Request,
+  ): Promise<NamespaceExclusionDto> {
+    return this.settings.createNamespaceExclusion(body, { principal, request });
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Change the description of a namespace exclusion' })
+  @ApiHeader(CSRF)
+  @ApiBody({ schema: openApiSchema(updateNamespaceExclusionSchema, 'input') })
+  @ApiResponse({ status: 200, schema: openApiSchema(namespaceExclusionSchema) })
+  update(
+    @Param('id') id: string,
+    @Body(zod(updateNamespaceExclusionSchema)) body: UpdateNamespaceExclusionInput,
+    @CurrentPrincipal() principal: Principal,
+    @Req() request: Request,
+  ): Promise<NamespaceExclusionDto> {
+    return this.settings.updateNamespaceExclusion(id, body, { principal, request });
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove a namespace exclusion: the namespace is reported again' })
+  @ApiHeader(CSRF)
+  delete(
+    @Param('id') id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Req() request: Request,
+  ): Promise<void> {
+    return this.settings.deleteNamespaceExclusion(id, { principal, request });
   }
 }

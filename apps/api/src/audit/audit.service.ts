@@ -33,6 +33,13 @@ export type AuditAction =
   | 'suppression.created'
   | 'suppression.updated'
   | 'suppression.deleted'
+  | 'namespace_exclusion.created'
+  | 'namespace_exclusion.updated'
+  | 'namespace_exclusion.deleted'
+  | 'email_settings.updated'
+  | 'email_settings.deleted'
+  | 'email_settings.tested'
+  | 'report.emailed'
   | 'sso.imported'
   | 'sso.updated'
   | 'sso.deleted';

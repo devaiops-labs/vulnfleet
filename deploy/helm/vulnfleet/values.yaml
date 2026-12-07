@@ -43,6 +43,12 @@ config:
   databasePoolMax: 10
   metricsEnabled: true
   exportMaxRows: 200000
+  # Findings reports sent by email (System > Settings > Email): largest report in rows and
+  # attachment bytes, and reports per user and hour.
+  emailReport:
+    maxRows: 20000
+    maxBytes: 10485760
+    perUserPerHour: 20
   sync:
     concurrency: 4
     pageSize: 100
@@ -247,6 +253,13 @@ networkPolicy:
     to: []
     ports:
       - { port: 443, protocol: TCP }
+  # SMTP server for outgoing email (api only). Needed as soon as email is enabled in
+  # System > Settings > Email.
+  smtp:
+    to: []
+    ports:
+      - { port: 587, protocol: TCP }
+      - { port: 465, protocol: TCP }
   # API servers of the monitored clusters (collector only).
   clusterApis:
     to: []

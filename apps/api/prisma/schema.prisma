@@ -81,6 +81,7 @@ model Cluster {
   dailyCves       DailyNamespaceVulnerability[]
   dailyUnique     DailyClusterStat[]
   grants          Grant[]
+  exclusions      NamespaceExclusion[]
 
   @@index([enabled, lastSyncStartedAt])
   @@map("clusters")
@@ -178,6 +179,9 @@ model VulnerabilityReport {
   // A newer report exists for the same workload and container (an older revision kept by
   // the operator); excluded from every read (docs/adr/0016).
   superseded        Boolean     @default(false)
+  // In a namespace excluded from the reports (NamespaceExclusion); excluded from every
+  // read, like a superseded report (docs/adr/0018).
+  excluded          Boolean     @default(false)
   firstSeenAt       DateTime    @default(now())
   lastSeenAt        DateTime
   lastSeenSyncRunId String      @db.Uuid
@@ -492,6 +496,53 @@ model VulnerabilitySuppression {
 
   @@index([expiresAt])
   @@map("vulnerability_suppressions")
+}
+
+/// A namespace left out of every number, list, chart, and export (docs/adr/0018), in one
+/// cluster or, with clusterId null, in every cluster. Unique per (cluster, namespace),
+/// NULLS NOT DISTINCT (index in the migration).
+model NamespaceExclusion {
+  id          String   @id @db.Uuid
+  clusterId   String?  @db.Uuid
+  cluster     Cluster? @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  namespace   String
+  description String?
+  createdAt   DateTime @default(now())
+  createdById String?  @db.Uuid
+  createdBy   String? // username at the time
+  updatedAt   DateTime @updatedAt
+  updatedById String?  @db.Uuid
+
+  @@map("namespace_exclusions")
+}
+
+/// Outgoing email (SMTP), configured in System > Settings > Email (docs/adr/0019).
+/// Singleton (id = 1). The password is encrypted like cluster tokens and never returned.
+model EmailSettings {
+  id                 Int           @id @default(1)
+  enabled            Boolean       @default(false)
+  host               String
+  port               Int
+  security           SmtpSecurity
+  username           String?
+  passwordCiphertext Bytes?
+  passwordIv         Bytes?
+  passwordAuthTag    Bytes?
+  passwordKeyVersion String?
+  fromAddress        String
+  fromName           String?
+  // Lower-case domains report emails may be sent to; empty means any domain.
+  allowedDomains     String[]      @default([])
+  updatedAt          DateTime      @updatedAt
+  updatedById        String?       @db.Uuid
+
+  @@map("email_settings")
+}
+
+enum SmtpSecurity {
+  TLS // implicit TLS (usually port 465)
+  STARTTLS // upgrade required (usually port 587)
+  NONE // no encryption: local relays only
 }
 
 // Single sign-on, configured in System > Settings > Single sign on (docs/adr/0017).

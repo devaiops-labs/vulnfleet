@@ -179,15 +179,18 @@ const SEVERITY_COLUMN: Record<Severity, Prisma.Sql> = {
 };
 
 /**
- * The caller's scope plus what the portal counts (docs/adr/0015, docs/adr/0016): counted
- * findings only (counted severity, no active suppression, current report), and current
- * reports only (an older revision of a workload is superseded). Snapshots (d, dv) were
- * written from counted data. Every query in this file goes through it.
+ * The caller's scope plus what the portal counts (docs/adr/0015, docs/adr/0016,
+ * docs/adr/0018): counted findings only (counted severity, no active suppression, current
+ * report outside excluded namespaces), and current reports only (an older revision of a
+ * workload is superseded; reports in excluded namespaces are left out). Snapshots (d, dv)
+ * were written from counted data. Every query in this file goes through it.
  */
 export function visible(scope: AccessScope, alias: 'f' | 'r' | 'd' | 'dv'): Prisma.Sql {
   const t = Prisma.raw(alias);
   if (alias === 'f') return Prisma.sql`(${scopeCondition(scope, alias)} AND ${t}.counted)`;
-  if (alias === 'r') return Prisma.sql`(${scopeCondition(scope, alias)} AND NOT ${t}.superseded)`;
+  if (alias === 'r') {
+    return Prisma.sql`(${scopeCondition(scope, alias)} AND NOT ${t}.superseded AND NOT ${t}.excluded)`;
+  }
   return scopeCondition(scope, alias);
 }
 

@@ -9,14 +9,15 @@ export class PolicyRepository {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async current(now = new Date()): Promise<VulnerabilityPolicy> {
-    const [settings, suppressions] = await Promise.all([
+    const [settings, suppressions, exclusions] = await Promise.all([
       this.prisma.settings.findUnique({ where: { id: 1 }, select: { severities: true } }),
       this.prisma.vulnerabilitySuppression.findMany({
         where: { expiresAt: { gt: now } },
         select: { vulnerabilityId: true, expiresAt: true },
       }),
+      this.prisma.namespaceExclusion.findMany({ select: { clusterId: true, namespace: true } }),
     ]);
-    return buildPolicy(settings?.severities ?? DEFAULT_SEVERITIES, suppressions, now);
+    return buildPolicy(settings?.severities ?? DEFAULT_SEVERITIES, suppressions, now, exclusions);
   }
 
   /** Clusters whose stored data does not reflect the policy with this fingerprint. */

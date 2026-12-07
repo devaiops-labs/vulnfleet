@@ -6,7 +6,12 @@ import {
   normalizeSeverities,
   SUPPRESSION_MAX_DAYS,
   type AdminVulnerabilitySettingsDto,
+  type CreateNamespaceExclusionInput,
   type CreateSuppressionInput,
+  type NamespaceExclusionDto,
+  type NamespaceExclusionListDto,
+  type NamespaceExclusionListQuery,
+  type UpdateNamespaceExclusionInput,
   type SuppressionDto,
   type SuppressionListDto,
   type SuppressionListQuery,
@@ -19,8 +24,10 @@ import type { Principal } from '../auth/principal.js';
 import { ValidationFailedException } from '../common/zod-validation.js';
 import { PolicyRepository } from './policy.repository.js';
 import {
+  NamespaceExclusionExistsError,
   SettingsRepository,
   SuppressionExistsError,
+  type NamespaceExclusionRecord,
   type SuppressionRecord,
 } from './settings.repository.js';
 
@@ -39,6 +46,19 @@ export function toSuppressionDto(record: SuppressionRecord, now: Date): Suppress
     expiresAt: record.expiresAt.toISOString(),
     description: record.description,
     active: record.expiresAt.getTime() > now.getTime(),
+    createdAt: record.createdAt.toISOString(),
+    createdBy: record.createdBy,
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+export function toNamespaceExclusionDto(record: NamespaceExclusionRecord): NamespaceExclusionDto {
+  return {
+    id: record.id,
+    clusterId: record.clusterId,
+    clusterName: record.cluster?.name ?? null,
+    namespace: record.namespace,
+    description: record.description,
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
     updatedAt: record.updatedAt.toISOString(),
@@ -75,13 +95,15 @@ export class SettingsService {
   ) {}
 
   async vulnerabilitySettings(now = new Date()): Promise<VulnerabilitySettingsDto> {
-    const [row, activeSuppressions] = await Promise.all([
+    const [row, activeSuppressions, namespaceExclusions] = await Promise.all([
       this.settings.findSettings(),
       this.settings.countActiveSuppressions(now),
+      this.settings.countNamespaceExclusions(),
     ]);
     return {
       severities: normalizeSeverities(row?.severities ?? DEFAULT_SEVERITIES),
       activeSuppressions,
+      namespaceExclusions,
       updatedAt: row?.updatedAt.toISOString() ?? null,
     };
   }
@@ -180,6 +202,83 @@ export class SettingsService {
     });
   }
 
+  async listNamespaceExclusions(
+    query: NamespaceExclusionListQuery,
+  ): Promise<NamespaceExclusionListDto> {
+    const rows = await this.settings.listNamespaceExclusions(query);
+    return { items: rows.map(toNamespaceExclusionDto) };
+  }
+
+  async createNamespaceExclusion(
+    input: CreateNamespaceExclusionInput,
+    context: Context,
+  ): Promise<NamespaceExclusionDto> {
+    if (input.clusterId !== null && !(await this.settings.clusterExists(input.clusterId))) {
+      throw new ValidationFailedException([{ path: 'clusterId', message: 'Unknown cluster' }]);
+    }
+    try {
+      const row = await this.settings.createNamespaceExclusion({
+        id: randomUUID(),
+        clusterId: input.clusterId,
+        namespace: input.namespace,
+        description: input.description,
+        createdById: context.principal.userId,
+        createdBy: context.principal.label,
+      });
+      await this.record(context, 'namespace_exclusion.created', 'namespace_exclusion', row.id, {
+        clusterId: row.clusterId,
+        cluster: row.cluster?.name ?? null,
+        namespace: row.namespace,
+        description: row.description,
+      });
+      return toNamespaceExclusionDto(row);
+    } catch (error) {
+      if (error instanceof NamespaceExclusionExistsError) {
+        throw new ConflictException(
+          input.clusterId === null
+            ? `${input.namespace} is already excluded in every cluster`
+            : `${input.namespace} is already excluded in this cluster`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateNamespaceExclusion(
+    id: string,
+    input: UpdateNamespaceExclusionInput,
+    context: Context,
+  ): Promise<NamespaceExclusionDto> {
+    const before = await this.requireExclusion(id);
+    const row = await this.settings.updateNamespaceExclusion(
+      id,
+      { description: input.description },
+      context.principal.userId,
+    );
+    await this.record(context, 'namespace_exclusion.updated', 'namespace_exclusion', id, {
+      cluster: row.cluster?.name ?? null,
+      namespace: row.namespace,
+      changes: { description: { from: before.description, to: row.description } },
+    });
+    return toNamespaceExclusionDto(row);
+  }
+
+  async deleteNamespaceExclusion(id: string, context: Context): Promise<void> {
+    const row = await this.requireExclusion(id);
+    await this.settings.deleteNamespaceExclusion(id);
+    await this.record(context, 'namespace_exclusion.deleted', 'namespace_exclusion', id, {
+      clusterId: row.clusterId,
+      cluster: row.cluster?.name ?? null,
+      namespace: row.namespace,
+    });
+  }
+
+  private async requireExclusion(id: string): Promise<NamespaceExclusionRecord> {
+    const row = UUID.test(id) ? await this.settings.findNamespaceExclusion(id) : null;
+    if (!row) throw new NotFoundException('Namespace exclusion not found');
+    return row;
+  }
+
   private async require(id: string): Promise<SuppressionRecord> {
     const row = UUID.test(id) ? await this.settings.findSuppression(id) : null;
     if (!row) throw new NotFoundException('Suppression not found');
@@ -188,7 +287,10 @@ export class SettingsService {
 
   private record(
     context: Context,
-    action: Extract<AuditAction, `settings.${string}` | `suppression.${string}`>,
+    action: Extract<
+      AuditAction,
+      `settings.${string}` | `suppression.${string}` | `namespace_exclusion.${string}`
+    >,
     targetType: string,
     targetId: string,
     details: Record<string, unknown>,
