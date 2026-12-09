@@ -2,8 +2,8 @@ apiVersion: v2
 name: vulnfleet
 description: Vulnfleet central vulnerability portal (web, api, collector) for Trivy Operator reports.
 type: application
-version: 0.5.0
-appVersion: '0.5.0'
+version: 0.6.0
+appVersion: '0.6.0'
 kubeVersion: '>=1.29.0-0'
 keywords: [vulnerability, trivy-operator, security, dashboard]
 home: https://github.com/devaiops-labs/vulnfleet
@@ -13,4 +13,4 @@ maintainers:
   - name: DevAIOps Labs
     url: https://github.com/devaiops-labs
 annotations:
-  vulnfleet.io/disclaimer: Not affiliated with Aqua Security.
+  devaiops-labs.github.io/disclaimer: Not affiliated with Aqua Security.

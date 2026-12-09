@@ -7,7 +7,7 @@ security reports seriously.
 
 | Version                | Supported          |
 | ---------------------- | ------------------ |
-| Latest release (0.1.x) | Yes                |
+| Latest release (0.6.x) | Yes                |
 | Older releases         | No; please upgrade |
 
 ## Reporting a vulnerability

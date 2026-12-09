@@ -4,6 +4,8 @@
 {{- $api := dict "root" $ "component" "api" }}
 {{- $collector := dict "root" $ "component" "collector" }}
 {{- $migrate := dict "root" $ "component" "migrate" }}
+{{- $postgresql := dict "root" $ "component" "postgresql" }}
+{{- $bundled := .Values.postgresql.enabled }}
 # Deny by default: every pod of this release starts with no ingress and no egress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -65,7 +67,8 @@ spec:
       ports:
         - { port: 3000, protocol: TCP }
 ---
-# api: from web and Prometheus; to PostgreSQL and the identity provider. Never to a cluster.
+# api: from web and Prometheus; to PostgreSQL, the identity provider, and the SMTP server.
+# Never to a cluster.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -88,8 +91,16 @@ spec:
             {{- toYaml $np.prometheus.podSelector | nindent 12 }}
       ports:
         - { port: 3000, protocol: TCP }
-  {{- if or $np.database.to $np.oidc.to $np.smtp.to }}
+  {{- if or $bundled $np.database.to $np.oidc.to $np.smtp.to }}
   egress:
+    {{- if $bundled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $postgresql | nindent 14 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+    {{- end }}
     {{- with $np.database.to }}
     - to:
         {{- toYaml . | nindent 8 }}
@@ -130,8 +141,16 @@ spec:
             {{- toYaml $np.prometheus.podSelector | nindent 12 }}
       ports:
         - { port: 3001, protocol: TCP }
-  {{- if or $np.database.to $np.clusterApis.to }}
+  {{- if or $bundled $np.database.to $np.clusterApis.to }}
   egress:
+    {{- if $bundled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $postgresql | nindent 14 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+    {{- end }}
     {{- with $np.database.to }}
     - to:
         {{- toYaml . | nindent 8 }}
@@ -158,11 +177,49 @@ spec:
     matchLabels:
       {{- include "vulnfleet.selectorLabels" $migrate | nindent 6 }}
   policyTypes: [Ingress, Egress]
-  {{- with $np.database.to }}
+  {{- if or $bundled $np.database.to }}
   egress:
+    {{- if $bundled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $postgresql | nindent 14 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+    {{- end }}
+    {{- with $np.database.to }}
     - to:
         {{- toYaml . | nindent 8 }}
       ports:
         {{- toYaml $np.database.ports | nindent 8 }}
+    {{- end }}
   {{- end }}
+{{- if $bundled }}
+---
+# postgresql (bundled): from api, collector, and migrate only; no egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "vulnfleet.component" $postgresql }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $postgresql | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "vulnfleet.selectorLabels" $postgresql | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $api | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $collector | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "vulnfleet.selectorLabels" $migrate | nindent 14 }}
+      ports:
+        - { port: 5432, protocol: TCP }
+{{- end }}
 {{- end }}

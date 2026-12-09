@@ -82,13 +82,61 @@ app.kubernetes.io/component: {{ .component }}
 {{- $url -}}
 {{- end }}
 
-{{/* Environment shared by api and collector. */}}
-{{- define "vulnfleet.backendEnv" -}}
+{{/* Name of the bundled PostgreSQL (StatefulSet and Service). */}}
+{{- define "vulnfleet.postgresql.fullname" -}}
+{{- include "vulnfleet.component" (dict "root" . "component" "postgresql") }}
+{{- end }}
+
+{{/* Secret with the password of the bundled PostgreSQL (default: secrets.existingSecret). */}}
+{{- define "vulnfleet.postgresql.secretName" -}}
+{{- default (include "vulnfleet.secretName" .) .Values.postgresql.auth.existingSecret }}
+{{- end }}
+
+{{/* Host of the bundled PostgreSQL Service. */}}
+{{- define "vulnfleet.postgresql.host" -}}
+{{- printf "%s.%s.svc" (include "vulnfleet.postgresql.fullname" .) .Release.Namespace }}
+{{- end }}
+
+{{/* PostgreSQL image (not prefixed with imageRegistry): call with the image values. */}}
+{{- define "vulnfleet.postgresql.image" -}}
+{{- $repository := required "postgresql.image.repository is required" .repository -}}
+{{- $tag := required "postgresql.image.tag is required" (toString .tag) -}}
+{{- if .digest -}}
+{{- if not (regexMatch "^sha256:[a-f0-9]{64}$" .digest) -}}
+{{- fail (printf "image digest %q must look like sha256:<64 hex characters>" .digest) -}}
+{{- end -}}
+{{- printf "%s:%s@%s" $repository $tag .digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repository $tag -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+DATABASE_URL for api, collector, and migrate. With the bundled PostgreSQL, it is built from
+the Service and the password in the Secret ($(DATABASE_PASSWORD) is expanded by the kubelet),
+so the password never appears in the manifests. Otherwise it is read from the Secret.
+*/}}
+{{- define "vulnfleet.databaseEnv" -}}
+{{- if .Values.postgresql.enabled }}
+- name: DATABASE_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "vulnfleet.postgresql.secretName" . }}
+      key: {{ .Values.postgresql.auth.passwordKey }}
+- name: DATABASE_URL
+  value: {{ printf "postgresql://%s:$(DATABASE_PASSWORD)@%s:%v/%s" .Values.postgresql.auth.username (include "vulnfleet.postgresql.host" .) .Values.postgresql.service.port .Values.postgresql.auth.database | quote }}
+{{- else }}
 - name: DATABASE_URL
   valueFrom:
     secretKeyRef:
       name: {{ include "vulnfleet.secretName" . }}
       key: {{ .Values.secrets.databaseUrlKey }}
+{{- end }}
+{{- end }}
+
+{{/* Environment shared by api and collector. */}}
+{{- define "vulnfleet.backendEnv" -}}
+{{ include "vulnfleet.databaseEnv" . }}
 - name: TOKEN_ENCRYPTION_KEYS
   valueFrom:
     secretKeyRef:

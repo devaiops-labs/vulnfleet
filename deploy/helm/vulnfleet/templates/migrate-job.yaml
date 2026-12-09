@@ -2,6 +2,17 @@
 # Applies database migrations before the new pods start, on install and on upgrade.
 # Runs with the namespace's default ServiceAccount (without a token), because hooks run
 # before the chart's own resources exist.
+#
+# With the bundled PostgreSQL (postgresql.enabled), the database is one of the chart's own
+# resources, so it does not exist yet before the first install: the Job then runs after the
+# install (post-install) and waits for PostgreSQL. Once the StatefulSet exists, upgrades run
+# the Job before the new pods again (pre-upgrade). See docs/adr/0020.
+{{- $hook := "pre-install,pre-upgrade" }}
+{{- if .Values.postgresql.enabled }}
+{{- if not (lookup "apps/v1" "StatefulSet" .Release.Namespace (include "vulnfleet.postgresql.fullname" .)) }}
+{{- $hook = "post-install,post-upgrade" }}
+{{- end }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -9,7 +20,7 @@ metadata:
   labels:
     {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
   annotations:
-    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook: {{ $hook }}
     helm.sh/hook-weight: '0'
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 spec:
@@ -30,16 +41,33 @@ spec:
       {{- end }}
       securityContext:
         {{- include "vulnfleet.podSecurityContext" (dict "root" $ "uid" 10001) | nindent 8 }}
+      {{- if .Values.postgresql.enabled }}
+      initContainers:
+        # Waits until the bundled PostgreSQL accepts connections (first install).
+        - name: wait-for-postgresql
+          image: {{ include "vulnfleet.postgresql.image" .Values.postgresql.image }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until pg_isready -q -h "$PGHOST" -p "$PGPORT" -t 2; do echo "waiting for $PGHOST"; sleep 2; done
+          env:
+            - name: PGHOST
+              value: {{ include "vulnfleet.postgresql.host" . | quote }}
+            - name: PGPORT
+              value: {{ .Values.postgresql.service.port | quote }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "vulnfleet.image" (dict "root" $ "image" .Values.migrate.image) }}
           imagePullPolicy: {{ .Values.migrate.image.pullPolicy }}
           env:
-            - name: DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "vulnfleet.secretName" . }}
-                  key: {{ .Values.secrets.databaseUrlKey }}
+            {{- include "vulnfleet.databaseEnv" . | nindent 12 }}
             {{- if .Values.extraCaCertificates.existingConfigMap }}
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/vulnfleet/ca/{{ .Values.extraCaCertificates.key }}

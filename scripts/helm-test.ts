@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests the Helm chart without a cluster: helm lint, rendering with the CI values,
 // invariants on the rendered manifests (security context, no Secrets, network policies),
-// values that must be refused, and Kubernetes schema validation when kubeconform is on PATH.
+// the bundled PostgreSQL (postgresql.enabled), values that must be refused, and Kubernetes schema validation when kubeconform is on PATH.
 //
 // Uses a local `helm` when available, otherwise the pinned alpine/helm image via docker.
 // Never talks to a cluster: no kubeconfig is read.
@@ -110,9 +110,15 @@ function podSpecOf(manifest: Manifest): Json {
   return get(manifest, 'spec', 'template', 'spec') as Json;
 }
 
-function checkWorkloads(manifests: Manifest[], label: string): void {
-  const workloads = manifests.filter((m) => m.kind === 'Deployment' || m.kind === 'Job');
-  assert.equal(workloads.length, 4, 'web, api, collector deployments and the migrate job');
+const WORKLOAD_KINDS = ['Deployment', 'StatefulSet', 'Job'];
+
+function checkWorkloads(manifests: Manifest[], label: string, bundledDatabase = false): void {
+  const workloads = manifests.filter((m) => WORKLOAD_KINDS.includes(m.kind));
+  assert.equal(
+    workloads.length,
+    bundledDatabase ? 5 : 4,
+    'web, api, collector deployments, the migrate job (and the PostgreSQL StatefulSet)',
+  );
   for (const workload of workloads) {
     const name = `${workload.kind}/${workload.metadata.name}`;
     const pod = podSpecOf(workload);
@@ -124,7 +130,11 @@ function checkWorkloads(manifests: Manifest[], label: string): void {
       `${name}: seccomp`,
     );
     assert.equal(typeof get(pod, 'securityContext', 'runAsUser'), 'number', `${name}: numeric UID`);
-    for (const container of pod['containers'] as Json[]) {
+    const containers = [
+      ...((pod['initContainers'] as Json[] | undefined) ?? []),
+      ...(pod['containers'] as Json[]),
+    ];
+    for (const container of containers) {
       const context = container['securityContext'] as Json;
       assert.equal(context['readOnlyRootFilesystem'], true, `${name}: read-only root filesystem`);
       assert.equal(context['allowPrivilegeEscalation'], false, `${name}: no privilege escalation`);
@@ -136,15 +146,29 @@ function checkWorkloads(manifests: Manifest[], label: string): void {
       assert.ok(get(container, 'resources', 'requests', 'memory'), `${name}: memory request`);
       assert.ok(get(container, 'resources', 'limits', 'memory'), `${name}: memory limit`);
       assert.ok(get(container, 'resources', 'limits', 'cpu'), `${name}: cpu limit`);
-      if (workload.kind === 'Deployment') {
+      if (workload.kind !== 'Job') {
         assert.ok(container['livenessProbe'], `${name}: liveness probe`);
         assert.ok(container['readinessProbe'], `${name}: readiness probe`);
       }
       for (const variable of (container['env'] as Json[] | undefined) ?? []) {
+        // With the bundled PostgreSQL, DATABASE_URL is a value that references the password
+        // from the Secret ($(DATABASE_PASSWORD)), never the password itself.
+        if (bundledDatabase && variable['name'] === 'DATABASE_URL') {
+          assert.match(
+            String(variable['value']),
+            /^postgresql:\/\/vulnfleet:\$\(DATABASE_PASSWORD\)@vf-vulnfleet-postgresql\.vulnfleet\.svc:5432\/vulnfleet$/,
+            `${name}: DATABASE_URL points to the bundled PostgreSQL`,
+          );
+          continue;
+        }
         if (
-          ['DATABASE_URL', 'TOKEN_ENCRYPTION_KEYS', 'OIDC_CLIENT_SECRET'].includes(
-            variable['name'] as string,
-          )
+          [
+            'DATABASE_URL',
+            'DATABASE_PASSWORD',
+            'POSTGRES_PASSWORD',
+            'TOKEN_ENCRYPTION_KEYS',
+            'OIDC_CLIENT_SECRET',
+          ].includes(variable['name'] as string)
         ) {
           assert.equal(
             variable['value'],
@@ -174,8 +198,14 @@ function checkWorkloads(manifests: Manifest[], label: string): void {
   pass(`${label}: production configuration without secrets`);
 
   const job = manifests.find((m) => m.kind === 'Job');
-  assert.equal(job?.metadata.annotations?.['helm.sh/hook'], 'pre-install,pre-upgrade');
-  pass(`${label}: migrations run in a pre-install/pre-upgrade Job`);
+  if (bundledDatabase) {
+    // helm template has no cluster: the StatefulSet is not found, as on a first install.
+    assert.equal(job?.metadata.annotations?.['helm.sh/hook'], 'post-install,post-upgrade');
+    pass(`${label}: migrations run after the bundled PostgreSQL is installed`);
+  } else {
+    assert.equal(job?.metadata.annotations?.['helm.sh/hook'], 'pre-install,pre-upgrade');
+    pass(`${label}: migrations run in a pre-install/pre-upgrade Job`);
+  }
 }
 
 function policies(manifests: Manifest[]): Map<string, Json> {
@@ -342,7 +372,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.5.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.6.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');
@@ -368,8 +398,119 @@ function checkFull(manifests: Manifest[]): void {
   pass('full: ServiceMonitor and PrometheusRule');
 }
 
+function checkPostgresql(manifests: Manifest[]): void {
+  const statefulSet = manifests.find((m) => m.kind === 'StatefulSet');
+  assert.equal(statefulSet?.metadata.name, 'vf-vulnfleet-postgresql');
+  const pod = podSpecOf(statefulSet);
+  const container = (pod['containers'] as Json[])[0] as Json;
+  assert.equal(container['image'], 'postgres:16');
+  assert.equal(get(pod, 'securityContext', 'runAsUser'), 999);
+  assert.equal(get(pod, 'securityContext', 'fsGroup'), 999);
+  pass('postgresql: postgres:16 by default, as the non-root postgres user (999)');
+
+  const env = new Map(
+    (container['env'] as Json[]).map((variable) => [variable['name'] as string, variable]),
+  );
+  assert.equal(get(env.get('POSTGRES_PASSWORD'), 'valueFrom', 'secretKeyRef', 'name'), 'vulnfleet');
+  assert.equal(
+    get(env.get('POSTGRES_PASSWORD'), 'valueFrom', 'secretKeyRef', 'key'),
+    'POSTGRES_PASSWORD',
+  );
+  assert.equal(get(env.get('POSTGRES_USER'), 'value'), 'vulnfleet');
+  assert.equal(get(env.get('POSTGRES_DB'), 'value'), 'vulnfleet');
+  pass('postgresql: the password comes from the existing Secret');
+
+  for (const probe of ['startupProbe', 'livenessProbe', 'readinessProbe']) {
+    assert.equal(get(container, probe, 'exec', 'command', '0'), 'pg_isready', probe);
+  }
+  const claim = get(statefulSet, 'spec', 'volumeClaimTemplates', '0') as Json;
+  assert.equal(get(claim, 'spec', 'resources', 'requests', 'storage'), '8Gi');
+  assert.equal(
+    get(statefulSet, 'spec', 'persistentVolumeClaimRetentionPolicy', 'whenDeleted'),
+    'Retain',
+  );
+  pass('postgresql: pg_isready probes and an 8Gi volume kept on uninstall');
+
+  const service = manifests.find(
+    (m) => m.kind === 'Service' && m.metadata.name === 'vf-vulnfleet-postgresql',
+  );
+  assert.equal(get(service, 'spec', 'ports', '0', 'port'), 5432);
+  assert.equal(get(service, 'spec', 'type'), 'ClusterIP');
+  pass('postgresql: ClusterIP Service on 5432');
+
+  const job = manifests.find((m) => m.kind === 'Job') as Manifest;
+  const wait = (podSpecOf(job)['initContainers'] as Json[])[0];
+  assert.equal(wait?.['name'], 'wait-for-postgresql');
+  pass('postgresql: the migrate Job waits for PostgreSQL');
+
+  const byName = policies(manifests);
+  const component = (spec: Json | undefined, index: number): unknown =>
+    get(
+      ((spec?.['egress'] as Json[] | undefined) ?? [])[index],
+      'to',
+      '0',
+      'podSelector',
+      'matchLabels',
+      'app.kubernetes.io/component',
+    );
+  for (const name of ['vf-vulnfleet-api', 'vf-vulnfleet-collector', 'vf-vulnfleet-migrate']) {
+    assert.equal(component(byName.get(name), 0), 'postgresql', `${name}: egress to PostgreSQL`);
+  }
+  const database = byName.get('vf-vulnfleet-postgresql');
+  assert.deepEqual(
+    (get(database, 'ingress', '0', 'from') as Json[]).map((peer) =>
+      get(peer, 'podSelector', 'matchLabels', 'app.kubernetes.io/component'),
+    ),
+    ['api', 'collector', 'migrate'],
+  );
+  assert.equal(database?.['egress'], undefined);
+  pass('postgresql: reached only by api, collector, and migrate; no egress');
+
+  const withoutPersistence = render('postgresql-values.yaml', [
+    '--set',
+    'postgresql.persistence.enabled=false',
+  ]);
+  const ephemeral = withoutPersistence.find((m) => m.kind === 'StatefulSet') as Manifest;
+  assert.equal(get(ephemeral, 'spec', 'volumeClaimTemplates'), undefined);
+  assert.ok(
+    (podSpecOf(ephemeral)['volumes'] as Json[]).some(
+      (volume) => volume['name'] === 'data' && volume['emptyDir'],
+    ),
+  );
+  const withClaim = render('postgresql-values.yaml', [
+    '--set',
+    'postgresql.persistence.existingClaim=vulnfleet-db',
+    '--set',
+    'postgresql.auth.existingSecret=vulnfleet-db',
+    '--set',
+    'postgresql.image.tag=17',
+  ]);
+  const claimed = withClaim.find((m) => m.kind === 'StatefulSet') as Manifest;
+  assert.ok(
+    (podSpecOf(claimed)['volumes'] as Json[]).some(
+      (volume) => get(volume, 'persistentVolumeClaim', 'claimName') === 'vulnfleet-db',
+    ),
+  );
+  assert.equal(((podSpecOf(claimed)['containers'] as Json[])[0] as Json)['image'], 'postgres:17');
+  const api = withClaim.find(
+    (m) => m.kind === 'Deployment' && m.metadata.name === 'vf-vulnfleet-api',
+  ) as Manifest;
+  const password = ((podSpecOf(api)['containers'] as Json[])[0]?.['env'] as Json[]).find(
+    (variable) => variable['name'] === 'DATABASE_PASSWORD',
+  );
+  assert.equal(get(password, 'valueFrom', 'secretKeyRef', 'name'), 'vulnfleet-db');
+  pass('postgresql: emptyDir without persistence, existing claim, Secret, and image tag');
+
+  // Without the bundled PostgreSQL nothing of it is rendered and DATABASE_URL is read from
+  // the Secret (checked by checkWorkloads for the minimal and full values).
+  assert.ok(
+    !render('minimal-values.yaml').some((m) => m.metadata.name === 'vf-vulnfleet-postgresql'),
+  );
+  pass('postgresql: off by default');
+}
+
 console.log(`Helm chart tests (${localHelm ? 'local helm' : HELM_IMAGE.split('@')[0]})`);
-for (const values of ['minimal-values.yaml', 'full-values.yaml']) {
+for (const values of ['minimal-values.yaml', 'full-values.yaml', 'postgresql-values.yaml']) {
   const lint = helm(['lint', '--strict', '@chart', '-f', `@chart/ci/${values}`]);
   assert.equal(lint.status, 0, `helm lint failed:\n${lint.stdout}${lint.stderr}`);
   pass(`helm lint --strict (${values})`);
@@ -381,6 +522,9 @@ checkWorkloads(full, 'full');
 checkNetworkPolicies(full);
 checkMinimal(minimal);
 checkFull(full);
+const bundled = render('postgresql-values.yaml');
+checkWorkloads(bundled, 'postgresql', true);
+checkPostgresql(bundled);
 
 refuses(
   'a missing Secret reference',
@@ -408,6 +552,16 @@ refuses(
   /httpRoute\.parentRefs is required/,
 );
 refuses('an invalid image digest', ['--set', 'api.image.digest=latest'], /digest/);
+refuses(
+  'a PostgreSQL user name that is not safe in DATABASE_URL',
+  ['--set', 'postgresql.enabled=true', '--set', 'postgresql.auth.username=vf@admin'],
+  /username/,
+);
+refuses(
+  'a PostgreSQL running as root',
+  ['--set', 'postgresql.enabled=true', '--set', 'postgresql.uid=0'],
+  /uid/,
+);
 refuses('OIDC without an issuer', ['--set', 'oidc.enabled=true'], /oidc\.issuerUrl is required/);
 refuses(
   'a plain-http OIDC issuer',
@@ -419,11 +573,13 @@ const kubeconform = !spawnSync('kubeconform', ['-v'], { stdio: 'ignore' }).error
 if (kubeconform) {
   const directory = mkdtempSync(join(tmpdir(), 'vulnfleet-helm-'));
   try {
-    const files = ['minimal-values.yaml', 'full-values.yaml'].map((values) => {
-      const file = join(directory, values);
-      writeFileSync(file, helm(['template', 'vf', '@chart', '-f', `@chart/ci/${values}`]).stdout);
-      return file;
-    });
+    const files = ['minimal-values.yaml', 'full-values.yaml', 'postgresql-values.yaml'].map(
+      (values) => {
+        const file = join(directory, values);
+        writeFileSync(file, helm(['template', 'vf', '@chart', '-f', `@chart/ci/${values}`]).stdout);
+        return file;
+      },
+    );
     const result = spawnSync(
       'kubeconform',
       [

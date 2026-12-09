@@ -226,17 +226,20 @@ Operator.
 
 The chart in [`deploy/helm/vulnfleet`](deploy/helm/README.md) installs web, api, collector,
 and the migration Job, with an optional Ingress or Gateway API HTTPRoute and optional
-NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is external, and the chart
-never creates a Secret.
+NetworkPolicies that deny all traffic by default. PostgreSQL 15+ is external by default; for
+evaluation and small installations, `postgresql.enabled=true` runs PostgreSQL (`postgres:16`)
+in the release and sets `DATABASE_URL` for you
+([bundled PostgreSQL](deploy/helm/README.md#bundled-postgresql)). The chart never creates a
+Secret.
 
 From 0.5.0, every release publishes the chart as an OCI artifact to the GitHub Container
 Registry, with the chart version and `appVersion` equal to the release, next to the three
 images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with build provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.5.0
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.5.0 --owner devaiops-labs
-gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.5.0 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.0 --owner devaiops-labs
+gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.0 --owner devaiops-labs
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -297,7 +300,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.5.0 --owner de
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.5.0 -n vulnfleet -f my-values.yaml
+     --version 0.6.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -633,6 +636,8 @@ Done ([changelog](CHANGELOG.md)):
   page when a session expires.
 - 0.5.0: namespace exclusions (per cluster or fleet-wide), outgoing email configured in the
   portal, and findings reports of a namespace sent by email.
+- 0.6.0: the Helm chart can run PostgreSQL itself (`postgresql.enabled`), and a
+  trademark policy (`TRADEMARKS.md`).
 
 Planned or under consideration (contributions welcome):
 
@@ -733,7 +738,9 @@ questions, use [GitHub Discussions](https://github.com/devaiops-labs/vulnfleet/d
 
 ## License
 
-Vulnfleet is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
+Vulnfleet is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE). The
+Vulnfleet name and the DevAIOps Labs logo are not licensed under it: see
+[TRADEMARKS.md](TRADEMARKS.md).
 
 ---
 

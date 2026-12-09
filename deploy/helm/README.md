@@ -3,7 +3,8 @@
 `deploy/helm/vulnfleet` installs the central portal: web, api, collector, and a migration
 Job, with an optional Ingress or Gateway API HTTPRoute, and optional network policies that
 deny everything by default ([ADR 0014](../../docs/adr/0014-helm-chart-and-network-policies.md)).
-PostgreSQL 15+ is external. The chart never creates a Secret.
+PostgreSQL 15+ is external by default; from 0.6.0 the chart can also run one for you
+([bundled PostgreSQL](#bundled-postgresql)). The chart never creates a Secret.
 
 From 0.5.0, each release publishes the chart to `oci://ghcr.io/devaiops-labs/charts/vulnfleet`
 (chart version and `appVersion` equal to the release, with build provenance), so you can
@@ -12,9 +13,9 @@ install it without cloning the repository. The images default to
 also selects the matching images:
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.5.0
-helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.5.0   # optional: keep the .tgz
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.5.0 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0
+helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0   # optional: keep the .tgz
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.0 --owner devaiops-labs
 ```
 
 ## Before installing
@@ -74,7 +75,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.5.0 --owner
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.5.0 -n vulnfleet -f my-values.yaml
+     --version 0.6.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -85,15 +86,77 @@ gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.5.0 --owner
 
 Upgrades run the migration Job first (`pre-upgrade` hook); pods roll only if it succeeds.
 
+## Bundled PostgreSQL
+
+Without a PostgreSQL of your own, set `postgresql.enabled=true`: the chart runs one
+PostgreSQL (official `postgres:16` image by default) as a StatefulSet with an 8Gi persistent
+volume, and points `DATABASE_URL` of api, collector, and migrate to it
+([ADR 0020](../../docs/adr/0020-bundled-postgresql.md)). It fits evaluation and small
+installations; it is a single instance without replication or backups, so for production
+prefer a managed or self-hosted PostgreSQL with backups.
+
+1. Put the database password in the Secret instead of `DATABASE_URL`. It goes into the
+   connection URL as is, so use URL-safe characters (hex is):
+
+   ```bash
+   kubectl -n vulnfleet create secret generic vulnfleet \
+     --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
+     --from-literal=TOKEN_ENCRYPTION_KEYS="v1:$(openssl rand -base64 32)"
+   ```
+
+2. Enable it in the values file:
+
+   ```yaml
+   secrets:
+     existingSecret: vulnfleet
+   postgresql:
+     enabled: true
+     # Optional:
+     # image: { tag: '16', digest: sha256:... }
+     # persistence: { size: 20Gi, storageClass: fast-ssd }
+     # auth: { existingSecret: vulnfleet-db, passwordKey: password }
+   config:
+     publicUrl: https://vulnfleet.example.com
+   ```
+
+The api, collector, and migrate pods then get
+`DATABASE_URL=postgresql://vulnfleet:$(DATABASE_PASSWORD)@<release>-vulnfleet-postgresql.<namespace>.svc:5432/vulnfleet`,
+with `DATABASE_PASSWORD` read from the Secret (the kubelet expands it, so the password is not
+in any manifest). The `DATABASE_URL` key of the Secret is not read.
+
+- **Security**: PostgreSQL runs as the non-root `postgres` user (UID 999; set
+  `postgresql.uid: 70` for the `-alpine` tags) with the chart's restricted security context
+  (read-only root filesystem, no capabilities, `RuntimeDefault` seccomp), no service account
+  token, and `pg_isready` startup, liveness, and readiness probes. With
+  `networkPolicy.enabled`, only api, collector, and migrate reach it, on 5432, and
+  `networkPolicy.database.to` is not needed.
+- **Migrations**: on the first install the database is created with the release, so the
+  migration Job runs after it (`post-install`) and waits for PostgreSQL; upgrades run it first
+  again (`pre-upgrade`) once the StatefulSet exists. Until the first migration finishes,
+  api and collector may restart once or twice.
+- **Data**: the volume claim is kept when the release is uninstalled (delete the PVC
+  `data-<release>-vulnfleet-postgresql-0` to remove the data). `persistence.existingClaim`
+  uses a claim of yours, and `persistence.enabled=false` keeps the data in an `emptyDir`
+  (tests only). Kubernetes does not allow changing `persistence.size`, `storageClass`, or
+  `accessModes` after the first install.
+- **Password**: `POSTGRES_PASSWORD` is only applied when the volume is first initialized.
+  To change it later, run `ALTER USER vulnfleet PASSWORD '...'` in PostgreSQL and update the
+  Secret, then restart the pods.
+- **Backups**: for example
+  `kubectl -n vulnfleet exec statefulset/<release>-vulnfleet-postgresql -- pg_dump -U vulnfleet -Fc vulnfleet > vulnfleet.dump`.
+- **Major versions**: PostgreSQL does not upgrade a data directory across major versions
+  (16 to 17) by itself. Dump and restore into a new volume before changing `image.tag` to
+  another major version.
+
 ## Building your own images
 
 ```bash
 REGISTRY=registry.example.com/platform
-docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.5.0 .
-docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.5.0 .
-docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.5.0 .
+docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.6.0 .
+docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.6.0 .
+docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.6.0 .
 for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-  docker push $REGISTRY/$image:0.5.0      # note each digest for the values file
+  docker push $REGISTRY/$image:0.6.0      # note each digest for the values file
 done
 ```
 
@@ -124,6 +187,14 @@ Then set `imageRegistry: registry.example.com/platform` and, to pin them, the di
 | `*.podDisruptionBudget`                                                                                                      | on, `minAvailable: 1`                                                             | api and web, when more than one replica                                                                                                                                        |
 | `*.nodeSelector`, `tolerations`, `affinity`, `topologySpreadConstraints`, `priorityClassName`, `podAnnotations`, `podLabels` | empty                                                                             | Scheduling                                                                                                                                                                     |
 | `podSecurityContext`, `containerSecurityContext`                                                                             | hardened                                                                          | Non-root, read-only root, no capabilities, `RuntimeDefault` seccomp. The schema refuses weaker settings.                                                                       |
+| `postgresql.enabled`                                                                                                         | `false`                                                                           | Runs PostgreSQL in the release and sets `DATABASE_URL` to it ([bundled PostgreSQL](#bundled-postgresql))                                                                       |
+| `postgresql.image`                                                                                                           | `postgres`, `16`                                                                  | `repository`, `tag`, `digest` (optional), `pullPolicy`. Not prefixed with `imageRegistry`.                                                                                     |
+| `postgresql.uid`                                                                                                             | `999`                                                                             | UID and GID PostgreSQL runs as (`70` for the `-alpine` tags). Never root.                                                                                                      |
+| `postgresql.auth.username`, `database`                                                                                       | `vulnfleet`, `vulnfleet`                                                          | Lower-case letters, digits, and underscores                                                                                                                                    |
+| `postgresql.auth.existingSecret`, `passwordKey`                                                                              | `secrets.existingSecret`, `POSTGRES_PASSWORD`                                     | Secret and key with the password (URL-safe characters)                                                                                                                         |
+| `postgresql.service.port`                                                                                                    | `5432`                                                                            | Port of the ClusterIP Service                                                                                                                                                  |
+| `postgresql.persistence.*`                                                                                                   | on, `8Gi`, default StorageClass                                                   | `enabled`, `existingClaim`, `storageClass` (`-`: none), `accessModes`, `size`, `annotations`                                                                                   |
+| `postgresql.shmSizeLimit`, `resources`                                                                                       | `256Mi`; 100m/256Mi to 1 CPU/1Gi                                                  | Shared memory and requests and limits                                                                                                                                          |
 | `serviceAccount.create`, `name`, `annotations`                                                                               | `true`                                                                            | The token is never mounted                                                                                                                                                     |
 | `service.type`, `service.port`                                                                                               | `ClusterIP`, `80`                                                                 | Web service                                                                                                                                                                    |
 | `ingress.*`                                                                                                                  | off                                                                               | `className`, `host`, `annotations`, `tls.enabled`, `tls.secretName`                                                                                                            |
@@ -137,7 +208,7 @@ Then set `imageRegistry: registry.example.com/platform` and, to pin them, the di
 
 ## Testing the chart
 
-`pnpm test:helm` lints and renders the chart with `ci/minimal-values.yaml` and
-`ci/full-values.yaml`, checks the security invariants and the refused values, and validates
+`pnpm test:helm` lints and renders the chart with `ci/minimal-values.yaml`,
+`ci/full-values.yaml`, and `ci/postgresql-values.yaml` (bundled PostgreSQL), checks the security invariants and the refused values, and validates
 the manifests with kubeconform when it is on PATH. It uses a local `helm` or the pinned
 `alpine/helm` image, and never talks to a cluster.

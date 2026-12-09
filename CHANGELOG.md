@@ -7,6 +7,49 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-09
+
+The Helm chart can run PostgreSQL for you, and the community and license files are
+completed for a public project.
+
+### Added
+
+- **Bundled PostgreSQL in the Helm chart** (optional, off by default):
+  `postgresql.enabled=true` runs one PostgreSQL (official `postgres:16` image by default) as
+  a StatefulSet with an 8Gi persistent volume (kept on uninstall), a ClusterIP Service,
+  `pg_isready` probes, requests and limits, and the chart's restricted security context
+  (non-root UID 999, read-only root filesystem, no capabilities). `DATABASE_URL` of api,
+  collector, and migrate is set to it automatically, with the password read from the existing
+  Secret (`POSTGRES_PASSWORD` key of `secrets.existingSecret` by default), so the chart still
+  creates no Secret and the password is in no manifest. Image, UID, user, database, Secret,
+  port, persistence (size, StorageClass, existing claim, or `emptyDir`), shared memory,
+  resources, and scheduling are configurable, and validated by `values.schema.json`. With
+  network policies on, only api, collector, and migrate reach it
+  ([ADR 0020](docs/adr/0020-bundled-postgresql.md)).
+- `TRADEMARKS.md`: the Vulnfleet name and the DevAIOps Labs logo are not licensed by the
+  Apache License 2.0 (section 6), and what forks may and may not do with them. Linked from the
+  README and `NOTICE`.
+- `pnpm test:helm` renders a third values file, `ci/postgresql-values.yaml`, and checks the
+  bundled PostgreSQL (51 checks, kubeconform on the three files).
+
+### Changed
+
+- Helm: the chart annotation `vulnfleet.io/disclaimer` is now
+  `devaiops-labs.github.io/disclaimer`, a prefix under a domain the project controls (the
+  GitHub Pages domain of the `devaiops-labs` organization). Only chart metadata changes
+  (`helm show chart`, Artifact Hub); nothing in the chart or the portal read the old key.
+- `SECURITY.md`: the supported version is 0.6.x.
+
+### Upgrade notes
+
+- Nothing to do for existing installations: `postgresql.enabled` defaults to `false`, and the
+  external database keeps working as before (`DATABASE_URL` from the Secret).
+- If something of yours read the `vulnfleet.io/disclaimer` annotation of the chart, read
+  `devaiops-labs.github.io/disclaimer` instead.
+- Switching an existing release to the bundled PostgreSQL gives an empty database: dump the
+  external one first and restore it into the new one, see
+  [the chart README](deploy/helm/README.md#bundled-postgresql).
+
 ## [0.5.0] - 2026-12-07
 
 Namespaces can be left out of the reports, outgoing email is configured in the portal, and
@@ -361,7 +404,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.2.1...v0.3.0

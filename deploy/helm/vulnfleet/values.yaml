@@ -14,7 +14,8 @@ imagePullSecrets: []
 secrets:
   # Name of an existing Secret in the release namespace.
   existingSecret: ''
-  # Keys inside that Secret.
+  # Keys inside that Secret. DATABASE_URL is not read when postgresql.enabled=true: the
+  # chart then builds it for the bundled PostgreSQL.
   databaseUrlKey: DATABASE_URL
   tokenEncryptionKeysKey: TOKEN_ENCRYPTION_KEYS
   # Only read when oidc.enabled=true.
@@ -178,6 +179,59 @@ migrate:
   nodeSelector: {}
   tolerations: []
 
+# --- Bundled PostgreSQL (optional) ---------------------------------------------------
+# Off by default: Vulnfleet uses an external PostgreSQL (DATABASE_URL in the Secret). When
+# enabled, the chart runs one PostgreSQL instance (StatefulSet with a persistent volume) and
+# sets DATABASE_URL of api, collector, and migrate to it. Good for evaluation and small
+# installations; it has no replication and no backups, so prefer a managed or self-hosted
+# PostgreSQL with backups in production.
+postgresql:
+  enabled: false
+  image:
+    # Official image. Not prefixed with imageRegistry: write the registry here if you mirror
+    # it, e.g. registry.example.com/library/postgres.
+    repository: postgres
+    tag: '16'
+    # sha256:... Recommended: pins the exact image.
+    digest: ''
+    pullPolicy: IfNotPresent
+  # UID and GID PostgreSQL runs as (never root): 999 is the postgres user of the official
+  # Debian images; use 70 for the -alpine tags.
+  uid: 999
+  auth:
+    username: vulnfleet
+    database: vulnfleet
+    # Secret with the password. Empty: secrets.existingSecret. The password goes into the
+    # connection URL as is, so use URL-safe characters only (letters, digits, - . _ ~), for
+    # example `openssl rand -hex 24`. It is only applied when the volume is first
+    # initialized: changing it later needs ALTER USER in PostgreSQL too.
+    existingSecret: ''
+    passwordKey: POSTGRES_PASSWORD
+  service:
+    port: 5432
+  persistence:
+    # false: the data lives in an emptyDir and is lost when the pod is deleted (tests only).
+    enabled: true
+    # Use an existing PersistentVolumeClaim instead of creating one.
+    existingClaim: ''
+    # Empty: the default StorageClass. '-': no StorageClass (static provisioning).
+    storageClass: ''
+    accessModes: [ReadWriteOnce]
+    # Kubernetes does not allow changing the volume claim after the first install.
+    size: 8Gi
+    annotations: {}
+  # Shared memory (/dev/shm) for parallel queries.
+  shmSizeLimit: 256Mi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: '1', memory: 1Gi }
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ''
+
 serviceAccount:
   create: true
   name: ''
@@ -241,8 +295,9 @@ networkPolicy:
     ports:
       - { port: 53, protocol: UDP }
       - { port: 53, protocol: TCP }
-  # PostgreSQL (api, collector, migrate). Peers in NetworkPolicy format, e.g.
+  # External PostgreSQL (api, collector, migrate). Peers in NetworkPolicy format, e.g.
   #   - ipBlock: { cidr: 10.20.0.5/32 }
+  # Not needed for the bundled PostgreSQL (postgresql.enabled): the chart allows it.
   database:
     to: []
     ports:

@@ -1,0 +1,12 @@
+# Bundled PostgreSQL with network policies (used by the chart tests).
+secrets:
+  existingSecret: vulnfleet
+config:
+  publicUrl: https://vulnfleet.example.com
+postgresql:
+  enabled: true
+networkPolicy:
+  enabled: true
+  clusterApis:
+    to:
+      - ipBlock: { cidr: 10.30.0.0/16 }

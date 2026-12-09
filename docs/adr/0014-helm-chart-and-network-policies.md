@@ -45,3 +45,10 @@ To make the first install shorter, `networkPolicy.enabled` defaults to `false` a
 deny-by-default once enabled; production installs on a CNI that enforces them should turn
 them on. An HTTPRoute (Gateway API) can replace or join the Ingress; with policies on,
 `networkPolicy.ingressController` selects the Gateway's data plane.
+
+## Update (0.6.0)
+
+`postgresql.enabled` can run PostgreSQL in the release ([ADR 0020](0020-bundled-postgresql.md)).
+The chart still creates no Secret: the password is a key of an existing Secret. With it, the
+migration Job runs `post-install` on the first install (the database does not exist before)
+and the network policies allow api, collector, and migrate to reach the PostgreSQL pods.
