@@ -13,9 +13,9 @@ install it without cloning the repository. The images default to
 also selects the matching images:
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0
-helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0   # optional: keep the .tgz
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.0 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.1
+helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.1   # optional: keep the .tgz
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.1 --owner devaiops-labs
 ```
 
 ## Before installing
@@ -75,7 +75,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.0 --owner
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.6.0 -n vulnfleet -f my-values.yaml
+     --version 0.6.1 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -129,10 +129,17 @@ in any manifest). The `DATABASE_URL` key of the Secret is not read.
   (read-only root filesystem, no capabilities, `RuntimeDefault` seccomp), no service account
   token, and `pg_isready` startup, liveness, and readiness probes. With
   `networkPolicy.enabled`, only api, collector, and migrate reach it, on 5432, and
-  `networkPolicy.database.to` is not needed.
+  `networkPolicy.database.to` is not needed. List the Kubernetes API server in
+  `networkPolicy.kubernetesApi.to` (the addresses of
+  `kubectl get endpoints kubernetes -n default`), so the migrate Job can wait for
+  PostgreSQL on the first install.
 - **Migrations**: on the first install the database is created with the release, so the
-  migration Job runs after it (`post-install`) and waits for PostgreSQL; upgrades run it first
-  again (`pre-upgrade`) once the StatefulSet exists. Until the first migration finishes,
+  migration Job runs after it (`post-install`). An init container first waits until the
+  PostgreSQL StatefulSet is Ready (`kubectl rollout status`, image
+  `registry.k8s.io/kubectl`, `postgresql.wait.image`), with a ServiceAccount
+  (`<release>-vulnfleet-migrate`) that can only `get`, `list`, and `watch` that StatefulSet;
+  its token is mounted in that init container only. Upgrades run the Job first again
+  (`pre-upgrade`, without the wait) once the StatefulSet exists. Until the first migration finishes,
   api and collector may restart once or twice.
 - **Data**: the volume claim is kept when the release is uninstalled (delete the PVC
   `data-<release>-vulnfleet-postgresql-0` to remove the data). `persistence.existingClaim`
@@ -152,11 +159,11 @@ in any manifest). The `DATABASE_URL` key of the Secret is not read.
 
 ```bash
 REGISTRY=registry.example.com/platform
-docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.6.0 .
-docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.6.0 .
-docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.6.0 .
+docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.6.1 .
+docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.6.1 .
+docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.6.1 .
 for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-  docker push $REGISTRY/$image:0.6.0      # note each digest for the values file
+  docker push $REGISTRY/$image:0.6.1      # note each digest for the values file
 done
 ```
 
@@ -194,6 +201,7 @@ Then set `imageRegistry: registry.example.com/platform` and, to pin them, the di
 | `postgresql.auth.existingSecret`, `passwordKey`                                                                              | `secrets.existingSecret`, `POSTGRES_PASSWORD`                                     | Secret and key with the password (URL-safe characters)                                                                                                                         |
 | `postgresql.service.port`                                                                                                    | `5432`                                                                            | Port of the ClusterIP Service                                                                                                                                                  |
 | `postgresql.persistence.*`                                                                                                   | on, `8Gi`, default StorageClass                                                   | `enabled`, `existingClaim`, `storageClass` (`-`: none), `accessModes`, `size`, `annotations`                                                                                   |
+| `postgresql.wait.image`, `resources`                                                                                         | `registry.k8s.io/kubectl`, `v1.37.4`                                              | Image of the init container that waits for the StatefulSet on the first install                                                                                                |
 | `postgresql.shmSizeLimit`, `resources`                                                                                       | `256Mi`; 100m/256Mi to 1 CPU/1Gi                                                  | Shared memory and requests and limits                                                                                                                                          |
 | `serviceAccount.create`, `name`, `annotations`                                                                               | `true`                                                                            | The token is never mounted                                                                                                                                                     |
 | `service.type`, `service.port`                                                                                               | `ClusterIP`, `80`                                                                 | Web service                                                                                                                                                                    |
@@ -202,6 +210,7 @@ Then set `imageRegistry: registry.example.com/platform` and, to pin them, the di
 | `networkPolicy.enabled`                                                                                                      | `false`                                                                           | Deny by default, then the rules below                                                                                                                                          |
 | `networkPolicy.ingressController`, `.prometheus`                                                                             | namespaces `ingress-nginx`, `monitoring`                                          | `namespaceSelector` and `podSelector` allowed to reach web (the Ingress controller or the Gateway data plane), and to scrape metrics                                           |
 | `networkPolicy.dns`                                                                                                          | kube-dns in `kube-system`                                                         | DNS for every pod                                                                                                                                                              |
+| `networkPolicy.kubernetesApi`                                                                                                | `to: []`, ports 443 and 6443                                                      | Kubernetes API server, for the migrate Job only, with `postgresql.enabled`                                                                                                     |
 | `networkPolicy.database`, `.oidc`, `.smtp`, `.clusterApis`                                                                   | `to: []`                                                                          | Destinations (NetworkPolicy peers) and `ports`. Empty: nothing allowed. `.oidc` is your identity provider (Keycloak), `.smtp` your mail server (ports 587 and 465 by default). |
 | `serviceMonitor.*`                                                                                                           | off                                                                               | Prometheus Operator scrape of api and collector `/metrics`                                                                                                                     |
 | `prometheusRule.*`                                                                                                           | off                                                                               | Alerts: sync failing, stale cluster, API 5xx, collector down (`staleSyncSeconds`)                                                                                              |

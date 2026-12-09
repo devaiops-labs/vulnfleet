@@ -7,6 +7,38 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-09
+
+### Fixed
+
+- **Helm, bundled PostgreSQL: the migration Job waited forever on the first install.** Its
+  init container ran `pg_isready` as UID 10001, which has no user name in the `postgres`
+  image, so `pg_isready` answered "no attempt" without connecting, even with PostgreSQL ready.
+  The init container now waits until the PostgreSQL StatefulSet is Ready
+  (`kubectl rollout status`, image `registry.k8s.io/kubectl`, `postgresql.wait.image`), then
+  the migrations run. It uses a new ServiceAccount `<release>-vulnfleet-migrate` whose Role
+  can only read that StatefulSet; the token is mounted in the init container only
+  ([ADR 0020](docs/adr/0020-bundled-postgresql.md)).
+- The PostgreSQL probes pass the user and database to `pg_isready`, so they also work with a
+  `postgresql.uid` that has no entry in the image's `/etc/passwd`.
+
+### Added
+
+- Helm: `networkPolicy.kubernetesApi` (peers and ports, 443 and 6443 by default) lets the
+  migrate Job reach the Kubernetes API when network policies and the bundled PostgreSQL are
+  both on. The install notes warn when it is empty.
+
+### Upgrade notes
+
+- With `postgresql.enabled` and `networkPolicy.enabled`, set
+  `networkPolicy.kubernetesApi.to` to the API server addresses
+  (`kubectl get endpoints kubernetes -n default`). Not needed for upgrades of a release whose
+  PostgreSQL already runs, but needed for a new install.
+- An install of 0.6.0 stuck on that Job: cancel it, delete the Job
+  (`kubectl -n <namespace> delete job <release>-vulnfleet-migrate`), and run
+  `helm upgrade --install` with 0.6.1. PostgreSQL already exists then, so the migrations run
+  before the new pods (`pre-upgrade`).
+
 ## [0.6.0] - 2026-12-09
 
 The Helm chart can run PostgreSQL for you, and the community and license files are
@@ -404,7 +436,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.3.0...v0.4.0

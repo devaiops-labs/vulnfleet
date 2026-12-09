@@ -1,16 +1,19 @@
 {{- $component := dict "root" $ "component" "migrate" }}
 # Applies database migrations before the new pods start, on install and on upgrade.
 # Runs with the namespace's default ServiceAccount (without a token), because hooks run
-# before the chart's own resources exist.
+# before the chart's own resources exist (except with the bundled PostgreSQL, below).
 #
 # With the bundled PostgreSQL (postgresql.enabled), the database is one of the chart's own
 # resources, so it does not exist yet before the first install: the Job then runs after the
-# install (post-install) and waits for PostgreSQL. Once the StatefulSet exists, upgrades run
+# install (post-install) and first waits until the PostgreSQL StatefulSet is Ready, with its
+# own ServiceAccount that can only read that StatefulSet (migrate-rbac.yaml). Once the StatefulSet exists, upgrades run
 # the Job before the new pods again (pre-upgrade). See docs/adr/0020.
 {{- $hook := "pre-install,pre-upgrade" }}
+{{- $wait := false }}
 {{- if .Values.postgresql.enabled }}
 {{- if not (lookup "apps/v1" "StatefulSet" .Release.Namespace (include "vulnfleet.postgresql.fullname" .)) }}
 {{- $hook = "post-install,post-upgrade" }}
+{{- $wait = true }}
 {{- end }}
 {{- end }}
 apiVersion: batch/v1
@@ -41,26 +44,38 @@ spec:
       {{- end }}
       securityContext:
         {{- include "vulnfleet.podSecurityContext" (dict "root" $ "uid" 10001) | nindent 8 }}
-      {{- if .Values.postgresql.enabled }}
+      {{- if $wait }}
+      # Only this Job's ServiceAccount may read the PostgreSQL StatefulSet; its token is
+      # mounted in the wait container only, never in the migrate container.
+      serviceAccountName: {{ include "vulnfleet.component" $component }}
       initContainers:
-        # Waits until the bundled PostgreSQL accepts connections (first install).
+        # Waits until the bundled PostgreSQL StatefulSet is rolled out and its pod is Ready
+        # (the readiness probe runs pg_isready inside the PostgreSQL container).
         - name: wait-for-postgresql
-          image: {{ include "vulnfleet.postgresql.image" .Values.postgresql.image }}
-          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          image: {{ include "vulnfleet.postgresql.image" .Values.postgresql.wait.image }}
+          imagePullPolicy: {{ .Values.postgresql.wait.image.pullPolicy }}
           command:
-            - sh
-            - -c
-            - until pg_isready -q -h "$PGHOST" -p "$PGPORT" -t 2; do echo "waiting for $PGHOST"; sleep 2; done
+            - kubectl
+            - rollout
+            - status
+            - statefulset/{{ include "vulnfleet.postgresql.fullname" . }}
+            - --namespace={{ .Release.Namespace }}
+            - --watch=true
+            - --timeout={{ .Values.migrate.activeDeadlineSeconds }}s
           env:
-            - name: PGHOST
-              value: {{ include "vulnfleet.postgresql.host" . | quote }}
-            - name: PGPORT
-              value: {{ .Values.postgresql.service.port | quote }}
+            # kubectl keeps its cache in $HOME; the root filesystem is read-only.
+            - name: HOME
+              value: /tmp
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           resources:
-            requests: { cpu: 10m, memory: 16Mi }
-            limits: { cpu: 100m, memory: 64Mi }
+            {{- toYaml .Values.postgresql.wait.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: kube-api-access
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
       {{- end }}
       containers:
         - name: migrate
@@ -80,6 +95,22 @@ spec:
             {{- include "vulnfleet.backendVolumeMounts" . | nindent 12 }}
       volumes:
         {{- include "vulnfleet.backendVolumes" . | nindent 8 }}
+        {{- if $wait }}
+        - name: kube-api-access
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - { key: ca.crt, path: ca.crt }
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef: { fieldPath: metadata.namespace }
+        {{- end }}
       {{- with .Values.migrate.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

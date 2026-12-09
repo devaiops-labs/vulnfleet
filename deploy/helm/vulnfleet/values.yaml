@@ -231,6 +231,18 @@ postgresql:
   tolerations: []
   affinity: {}
   priorityClassName: ''
+  # On the first install, the migrate Job waits until the PostgreSQL StatefulSet is Ready
+  # (`kubectl rollout status`) with a ServiceAccount that can only read that StatefulSet.
+  # With network policies on, list the Kubernetes API server in networkPolicy.kubernetesApi.
+  wait:
+    image:
+      repository: registry.k8s.io/kubectl
+      tag: v1.37.4
+      digest: ''
+      pullPolicy: IfNotPresent
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { cpu: 200m, memory: 128Mi }
 
 serviceAccount:
   create: true
@@ -315,6 +327,14 @@ networkPolicy:
     ports:
       - { port: 587, protocol: TCP }
       - { port: 465, protocol: TCP }
+  # Kubernetes API server of this cluster (migrate only, with postgresql.enabled): the
+  # migrate Job reads the PostgreSQL StatefulSet to wait until it is Ready. Peers in
+  # NetworkPolicy format: the addresses of `kubectl get endpoints kubernetes -n default`.
+  kubernetesApi:
+    to: []
+    ports:
+      - { port: 443, protocol: TCP }
+      - { port: 6443, protocol: TCP }
   # API servers of the monitored clusters (collector only).
   clusterApis:
     to: []

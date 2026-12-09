@@ -1,0 +1,41 @@
+{{- if .Values.postgresql.enabled }}
+{{- $component := dict "root" $ "component" "migrate" }}
+{{- $name := include "vulnfleet.component" $component }}
+# With the bundled PostgreSQL, the migrate Job waits until the PostgreSQL StatefulSet is
+# Ready (kubectl rollout status). This ServiceAccount can only read that StatefulSet; its
+# token is mounted in the wait container only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+rules:
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [{{ include "vulnfleet.postgresql.fullname" . }}]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "vulnfleet.componentLabels" $component | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

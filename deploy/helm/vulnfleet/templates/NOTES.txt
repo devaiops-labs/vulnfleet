@@ -23,6 +23,13 @@ networkPolicy.enabled=true and list {{ if not .Values.postgresql.enabled }}netwo
 {{ end }}networkPolicy.clusterApis.to (see deploy/helm/README.md).
 {{- end }}
 {{- if .Values.networkPolicy.enabled }}
+{{- if and .Values.postgresql.enabled (not .Values.networkPolicy.kubernetesApi.to) }}
+
+WARNING: networkPolicy.kubernetesApi.to is empty, so on the first install the migrate Job
+cannot reach the Kubernetes API to wait for PostgreSQL and fails. List the API server
+addresses (kubectl get endpoints kubernetes -n default), for example:
+  networkPolicy.kubernetesApi.to[0].ipBlock.cidr=10.0.0.1/32
+{{- end }}
 {{- if and (not .Values.postgresql.enabled) (not .Values.networkPolicy.database.to) }}
 
 WARNING: networkPolicy.database.to is empty, so api, collector, and migrate cannot

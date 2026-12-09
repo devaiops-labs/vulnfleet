@@ -92,22 +92,25 @@ spec:
               # Fast shutdown: rolls back open transactions instead of waiting for clients.
               exec:
                 command: ['pg_ctl', 'stop', '-m', 'fast', '-w', '-t', '50']
+          # pg_isready gets the user name explicitly: without it, libpq looks up the user of
+          # the process UID, and a UID that is not in /etc/passwd makes it answer
+          # "no attempt" forever (the cause of the 0.6.0 migration wait loop).
           startupProbe:
             # The first start runs initdb.
             exec:
-              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432']
+              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432', '-U', {{ $pg.auth.username | quote }}, '-d', {{ $pg.auth.database | quote }}]
             periodSeconds: 5
             timeoutSeconds: 5
             failureThreshold: 60
           livenessProbe:
             exec:
-              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432']
+              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432', '-U', {{ $pg.auth.username | quote }}, '-d', {{ $pg.auth.database | quote }}]
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
           readinessProbe:
             exec:
-              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432']
+              command: ['pg_isready', '-q', '-h', '127.0.0.1', '-p', '5432', '-U', {{ $pg.auth.username | quote }}, '-d', {{ $pg.auth.database | quote }}]
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3

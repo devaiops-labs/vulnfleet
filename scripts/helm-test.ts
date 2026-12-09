@@ -372,7 +372,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.6.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.6.1@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');
@@ -438,10 +438,56 @@ function checkPostgresql(manifests: Manifest[]): void {
   assert.equal(get(service, 'spec', 'type'), 'ClusterIP');
   pass('postgresql: ClusterIP Service on 5432');
 
+  // The migrate Job waits until the StatefulSet is Ready through the Kubernetes API (0.6.1),
+  // not with pg_isready against the Service (0.6.0 looped forever: as UID 10001, without a
+  // user name, pg_isready answers "no attempt").
   const job = manifests.find((m) => m.kind === 'Job') as Manifest;
-  const wait = (podSpecOf(job)['initContainers'] as Json[])[0];
-  assert.equal(wait?.['name'], 'wait-for-postgresql');
-  pass('postgresql: the migrate Job waits for PostgreSQL');
+  const jobPod = podSpecOf(job);
+  const wait = (jobPod['initContainers'] as Json[])[0] as Json;
+  assert.equal(wait['name'], 'wait-for-postgresql');
+  assert.match(String(wait['image']), /^registry\.k8s\.io\/kubectl:v\d+\.\d+\.\d+$/);
+  assert.deepEqual((wait['command'] as string[]).slice(0, 4), [
+    'kubectl',
+    'rollout',
+    'status',
+    'statefulset/vf-vulnfleet-postgresql',
+  ]);
+  assert.ok(!JSON.stringify(wait).includes('pg_isready'), 'no pg_isready in the wait');
+  assert.equal(jobPod['serviceAccountName'], 'vf-vulnfleet-migrate');
+  assert.equal(jobPod['automountServiceAccountToken'], false);
+  const mounts = (container: Json): string[] =>
+    ((container['volumeMounts'] as Json[] | undefined) ?? []).map((m) => String(m['name']));
+  assert.ok(mounts(wait).includes('kube-api-access'));
+  assert.ok(
+    !mounts((jobPod['containers'] as Json[])[0] as Json).includes('kube-api-access'),
+    'the migrate container gets no token',
+  );
+  pass(
+    'postgresql: the migrate Job waits for the StatefulSet to be Ready (token in the wait only)',
+  );
+
+  const role = manifests.find((m) => m.kind === 'Role');
+  assert.deepEqual(get(role, 'rules'), [
+    {
+      apiGroups: ['apps'],
+      resources: ['statefulsets'],
+      resourceNames: ['vf-vulnfleet-postgresql'],
+      verbs: ['get', 'list', 'watch'],
+    },
+  ]);
+  const binding = manifests.find((m) => m.kind === 'RoleBinding');
+  assert.equal(get(binding, 'subjects', '0', 'name'), 'vf-vulnfleet-migrate');
+  assert.equal(get(binding, 'roleRef', 'name'), 'vf-vulnfleet-migrate');
+  assert.equal(
+    get(
+      manifests.find(
+        (m) => m.kind === 'ServiceAccount' && m.metadata.name === 'vf-vulnfleet-migrate',
+      ),
+      'automountServiceAccountToken',
+    ),
+    false,
+  );
+  pass('postgresql: the migrate ServiceAccount can only read the PostgreSQL StatefulSet');
 
   const byName = policies(manifests);
   const component = (spec: Json | undefined, index: number): unknown =>
@@ -456,6 +502,16 @@ function checkPostgresql(manifests: Manifest[]): void {
   for (const name of ['vf-vulnfleet-api', 'vf-vulnfleet-collector', 'vf-vulnfleet-migrate']) {
     assert.equal(component(byName.get(name), 0), 'postgresql', `${name}: egress to PostgreSQL`);
   }
+  const migrateEgress = byName.get('vf-vulnfleet-migrate')?.['egress'] as Json[];
+  assert.equal(get(migrateEgress[1], 'to', '0', 'ipBlock', 'cidr'), '10.0.0.1/32');
+  assert.deepEqual(
+    (migrateEgress[1]?.['ports'] as Json[]).map((port) => port['port']),
+    [443, 6443],
+  );
+  assert.ok(
+    !JSON.stringify(byName.get('vf-vulnfleet-api')).includes('10.0.0.1/32'),
+    'only migrate reaches the Kubernetes API',
+  );
   const database = byName.get('vf-vulnfleet-postgresql');
   assert.deepEqual(
     (get(database, 'ingress', '0', 'from') as Json[]).map((peer) =>
@@ -464,7 +520,9 @@ function checkPostgresql(manifests: Manifest[]): void {
     ['api', 'collector', 'migrate'],
   );
   assert.equal(database?.['egress'], undefined);
-  pass('postgresql: reached only by api, collector, and migrate; no egress');
+  pass(
+    'postgresql: reached only by api, collector, and migrate; no egress; migrate reaches the Kubernetes API',
+  );
 
   const withoutPersistence = render('postgresql-values.yaml', [
     '--set',
@@ -503,10 +561,13 @@ function checkPostgresql(manifests: Manifest[]): void {
 
   // Without the bundled PostgreSQL nothing of it is rendered and DATABASE_URL is read from
   // the Secret (checked by checkWorkloads for the minimal and full values).
-  assert.ok(
-    !render('minimal-values.yaml').some((m) => m.metadata.name === 'vf-vulnfleet-postgresql'),
-  );
-  pass('postgresql: off by default');
+  const external = render('minimal-values.yaml');
+  assert.ok(!external.some((m) => m.metadata.name === 'vf-vulnfleet-postgresql'));
+  assert.ok(!external.some((m) => ['Role', 'RoleBinding'].includes(m.kind)));
+  const externalJob = podSpecOf(external.find((m) => m.kind === 'Job') as Manifest);
+  assert.equal(externalJob['initContainers'], undefined);
+  assert.equal(externalJob['serviceAccountName'], undefined);
+  pass('postgresql: off by default (no StatefulSet, RBAC, or wait)');
 }
 
 console.log(`Helm chart tests (${localHelm ? 'local helm' : HELM_IMAGE.split('@')[0]})`);

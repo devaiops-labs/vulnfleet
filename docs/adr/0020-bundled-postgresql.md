@@ -33,8 +33,8 @@ OnRootMismatch` avoids re-labelling the data directory at every start; `pg_isrea
 - **Migrations**: the migration Job is a `pre-install` hook, which runs before the chart's
   resources exist, so it could not reach a bundled database on the first install. With
   `postgresql.enabled`, when the StatefulSet does not exist yet (`lookup`), the Job is a
-  `post-install,post-upgrade` hook with an init container that waits for `pg_isready`;
-  otherwise it stays `pre-install,pre-upgrade`. Until the first migration finishes, api and
+  `post-install,post-upgrade` hook with an init container that waits until the StatefulSet
+  is Ready (see the 0.6.1 update below); otherwise it stays `pre-install,pre-upgrade`. Until the first migration finishes, api and
   collector may restart; the api readiness only needs a reachable database, so `helm
 install --wait` does not deadlock. Tools without `lookup` (`helm template`, Argo CD) always
   get the post hooks, so there migrations run after the new pods on upgrades too.
@@ -51,3 +51,25 @@ install --wait` does not deadlock. Tools without `lookup` (`helm template`, Argo
   first install (StatefulSet volume claims are immutable).
 - `POSTGRES_PASSWORD` only applies when the data directory is initialized; rotating it needs
   `ALTER USER` as well.
+
+## Update (0.6.1)
+
+The 0.6.0 wait looped forever even with PostgreSQL ready. It ran `pg_isready` in the
+`postgres` image as UID 10001, which has no entry in `/etc/passwd`: without `-U`, libpq cannot
+find a user name and `pg_isready` answers "no attempt" (exit code 3) without ever connecting.
+
+- The init container no longer talks to PostgreSQL. It runs
+  `kubectl rollout status statefulset/<release>-vulnfleet-postgresql` (image
+  `registry.k8s.io/kubectl`, `postgresql.wait.image`), which returns as soon as the
+  PostgreSQL pod is Ready; its readiness probe already runs `pg_isready` inside the PostgreSQL
+  container. The migration then runs.
+- RBAC: a dedicated ServiceAccount `<release>-vulnfleet-migrate` (no automounted token) with a
+  Role that can only `get`, `list`, and `watch` that one StatefulSet (`resourceNames`). The
+  token comes from a projected volume mounted in the wait container only, so the migrate
+  container still has no token. These resources are rendered only with
+  `postgresql.enabled`, as regular chart resources: they exist when the `post-install` Job
+  runs. On `pre-upgrade` (StatefulSet already there) the Job has no wait and keeps using the
+  default ServiceAccount, so upgrades from 0.6.0 work.
+- Network policies: the migrate pods may reach `networkPolicy.kubernetesApi.to` (ports 443 and 6443) with the bundled PostgreSQL; the install notes warn when it is empty.
+- The PostgreSQL probes now pass `-U` and `-d`, so they also work with a `postgresql.uid` that
+  is not in the image's `/etc/passwd`.

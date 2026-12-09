@@ -52,3 +52,5 @@ them on. An HTTPRoute (Gateway API) can replace or join the Ingress; with polici
 The chart still creates no Secret: the password is a key of an existing Secret. With it, the
 migration Job runs `post-install` on the first install (the database does not exist before)
 and the network policies allow api, collector, and migrate to reach the PostgreSQL pods.
+From 0.6.1 that first-install Job waits for the StatefulSet through the Kubernetes API with a
+ServiceAccount limited to it, and `networkPolicy.kubernetesApi` opens the API server to it.

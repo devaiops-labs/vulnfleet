@@ -2,8 +2,8 @@ apiVersion: v2
 name: vulnfleet
 description: Vulnfleet central vulnerability portal (web, api, collector) for Trivy Operator reports.
 type: application
-version: 0.6.0
-appVersion: '0.6.0'
+version: 0.6.1
+appVersion: '0.6.1'
 kubeVersion: '>=1.29.0-0'
 keywords: [vulnerability, trivy-operator, security, dashboard]
 home: https://github.com/devaiops-labs/vulnfleet

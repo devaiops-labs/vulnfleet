@@ -237,9 +237,9 @@ Registry, with the chart version and `appVersion` equal to the release, next to 
 images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with build provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.0
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.0 --owner devaiops-labs
-gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.0 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.1
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.1 --owner devaiops-labs
+gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.1 --owner devaiops-labs
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -300,7 +300,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.0 --owner de
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.6.0 -n vulnfleet -f my-values.yaml
+     --version 0.6.1 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -637,7 +637,7 @@ Done ([changelog](CHANGELOG.md)):
 - 0.5.0: namespace exclusions (per cluster or fleet-wide), outgoing email configured in the
   portal, and findings reports of a namespace sent by email.
 - 0.6.0: the Helm chart can run PostgreSQL itself (`postgresql.enabled`), and a
-  trademark policy (`TRADEMARKS.md`).
+  trademark policy (`TRADEMARKS.md`). 0.6.1 fixes the first-install migration with it.
 
 Planned or under consideration (contributions welcome):
 

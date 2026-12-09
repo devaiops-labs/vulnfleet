@@ -165,7 +165,7 @@ spec:
     {{- end }}
   {{- end }}
 ---
-# migrate: to PostgreSQL only.
+# migrate: to PostgreSQL only (and, with the bundled PostgreSQL, the Kubernetes API).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -192,6 +192,13 @@ spec:
         {{- toYaml . | nindent 8 }}
       ports:
         {{- toYaml $np.database.ports | nindent 8 }}
+    {{- end }}
+    {{- if and $bundled $np.kubernetesApi.to }}
+    # Waits for the PostgreSQL StatefulSet through the Kubernetes API (first install).
+    - to:
+        {{- toYaml $np.kubernetesApi.to | nindent 8 }}
+      ports:
+        {{- toYaml $np.kubernetesApi.ports | nindent 8 }}
     {{- end }}
   {{- end }}
 {{- if $bundled }}
