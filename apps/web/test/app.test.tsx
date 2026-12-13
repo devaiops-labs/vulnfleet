@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BRAND } from '@vulnfleet/shared';
@@ -19,11 +19,48 @@ describe('application shell', () => {
     renderRoute('/');
     expect(screen.getByRole('link', { name: `${BRAND.name} home` })).toBeInTheDocument();
     expect(screen.getByTestId('tagline')).toHaveTextContent(BRAND.tagline);
+    // Side menu: groups that expand in place. Overview, the group of this page, is open.
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    for (const name of ['Overview', 'Findings', 'Vulnerabilities', 'Images']) {
-      expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
+    expect(within(nav).getByRole('button', { name: 'Overview' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const overviews = within(nav).getByRole('list', { name: 'Overview' });
+    expect(within(overviews).getByRole('link', { name: 'Vulnerabilities' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // SBOM is off in this mock: no SBOM overview.
+    expect(within(overviews).queryByRole('link', { name: 'SBOM' })).not.toBeInTheDocument();
+    const group = within(nav).getByRole('button', { name: 'Vulnerabilities' });
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(within(nav).queryByRole('link', { name: 'Findings' })).not.toBeInTheDocument();
+    fireEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    const list = within(nav).getByRole('list', { name: 'Vulnerabilities' });
+    for (const name of ['Findings', 'Vulnerabilities', 'Images']) {
+      expect(within(list).getByRole('link', { name })).toBeInTheDocument();
     }
     expect(screen.getByText(/not affiliated with Aqua Security/)).toBeInTheDocument();
+  });
+
+  it('collapses the side menu to icons with the arrow, and remembers it', () => {
+    window.localStorage.removeItem('vulnfleet.sideMenu');
+    mockApi(baseRoutes);
+    renderRoute('/');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('list', { name: 'Overview' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse menu' }));
+    expect(window.localStorage.getItem('vulnfleet.sideMenu')).toBe('collapsed');
+    expect(within(nav).queryByRole('list', { name: 'Overview' })).not.toBeInTheDocument();
+    // Icons only: each group keeps its name for screen readers and as a tooltip.
+    const group = within(nav).getByRole('button', { name: 'Vulnerabilities' });
+    expect(group).toHaveAttribute('title', 'Vulnerabilities');
+    // A group click expands the menu with that group open.
+    fireEvent.click(group);
+    expect(window.localStorage.getItem('vulnfleet.sideMenu')).toBe('expanded');
+    expect(within(nav).getByRole('list', { name: 'Vulnerabilities' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Collapse menu' })).toBeInTheDocument();
   });
 
   it('no longer shows the system status card on the overview', async () => {
@@ -84,12 +121,14 @@ describe('overview', () => {
     });
     renderRoute('/');
     const user = userEvent.setup();
-    expect(await screen.findByRole('heading', { name: 'Fleet overview' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Vulnerabilities' }),
+    ).toBeInTheDocument();
     const picker = await screen.findByLabelText('Cluster');
     expect(within(picker).getByRole('option', { name: 'All clusters' })).toBeInTheDocument();
     await user.selectOptions(picker, BRAVO);
     expect(
-      await screen.findByRole('heading', { name: 'Bravo staging overview' }),
+      await screen.findByRole('heading', { level: 1, name: 'Vulnerabilities: Bravo staging' }),
     ).toBeInTheDocument();
     const requested = (path: string) =>
       calls.some((url) => url.pathname === path && url.searchParams.get('clusterId') === BRAVO);
@@ -97,14 +136,16 @@ describe('overview', () => {
     expect(requested('/api/v1/trends')).toBe(true);
     expect(requested('/api/v1/images')).toBe(true);
     await user.selectOptions(picker, '');
-    expect(await screen.findByRole('heading', { name: 'Fleet overview' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Vulnerabilities' }),
+    ).toBeInTheDocument();
   });
 
   it('opens the overview of the cluster in the URL', async () => {
     const calls = mockApi(baseRoutes);
     renderRoute(`/?clusterId=${ALPHA}`);
     expect(
-      await screen.findByRole('heading', { name: 'Alpha production overview' }),
+      await screen.findByRole('heading', { level: 1, name: 'Vulnerabilities: Alpha production' }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Cluster')).toHaveValue(ALPHA);
     expect(

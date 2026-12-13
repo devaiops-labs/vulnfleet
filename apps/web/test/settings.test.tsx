@@ -39,26 +39,25 @@ const dashboardRoutes = {
 };
 
 describe('counted severities on the dashboard', () => {
-  it('shows only counted severities and says what is counted', async () => {
+  it('shows only counted severities', async () => {
     mockApi({
       ...dashboardRoutes,
       '/api/v1/settings/vulnerabilities': settings(['CRITICAL', 'HIGH'], 2),
     });
     renderRoute('/');
-    expect(await screen.findByTestId('counting-note')).toHaveTextContent(
-      'Counting Critical and High vulnerabilities, without 2 suppressed vulnerabilities.',
-    );
-    const row = screen.getByRole('link', { name: 'Alpha production' }).closest('table');
-    const headers = within(row as HTMLElement)
-      .getAllByRole('columnheader')
-      .map((cell) => cell.textContent);
-    expect(headers).toContain('Critical');
-    expect(headers).toContain('High');
-    expect(headers).not.toContain('Medium');
-    expect(screen.getByRole('link', { name: 'Change' })).toHaveAttribute(
-      'href',
-      '/system/settings/severities',
-    );
+    const row = (await screen.findByRole('link', { name: 'Alpha production' })).closest('table');
+    const headers = () =>
+      within(row as HTMLElement)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent);
+    // The settings arrive after the overview: wait until the columns follow them.
+    await waitFor(() => {
+      expect(headers()).not.toContain('Medium');
+    });
+    expect(headers()).toContain('Critical');
+    expect(headers()).toContain('High');
+    // The note with a "Change" link under the title is gone (0.7.0).
+    expect(screen.queryByRole('link', { name: 'Change' })).not.toBeInTheDocument();
   });
 
   it('offers only counted severities as filters', async () => {

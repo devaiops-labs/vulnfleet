@@ -216,6 +216,21 @@ export class BrandingService {
     return this.get();
   }
 
+  /**
+   * The logo for reports, PDF and email (docs/adr/0022): the light-theme logo (paper is
+   * white), else the dark one. Only PNG and JPEG, which PDF can embed and every email client
+   * shows; null otherwise (WebP, none), and the report uses the built-in mark.
+   */
+  async pdfLogo(): Promise<{ data: Buffer; contentType: 'image/png' | 'image/jpeg' } | null> {
+    for (const kind of ['logo-light', 'logo-dark'] as const) {
+      const asset = await this.repository.asset(kind);
+      if (asset && (asset.contentType === 'image/png' || asset.contentType === 'image/jpeg')) {
+        return { data: Buffer.from(asset.data), contentType: asset.contentType };
+      }
+    }
+    return null;
+  }
+
   /** The stored image, or 404. */
   async asset(kind: BrandingAssetKind): Promise<BrandingAsset> {
     const asset = await this.repository.asset(kind);

@@ -105,6 +105,13 @@ export const envSchema = z
     SYNC_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
     SYNC_MAX_RETRIES: z.coerce.number().int().min(0).max(10).default(3),
     SYNC_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(10).max(60_000).default(1_000),
+    /**
+     * SBOM reports of the Trivy Operator (docs/adr/0021): listed by the collector and shown in
+     * the portal. Off: nothing is listed and the SBOM area is hidden.
+     */
+    SBOM_ENABLED: booleanFromString.default(true),
+    /** Page size of the SBOM listing: one SbomReport can be close to 1.5 MB. */
+    SYNC_SBOM_PAGE_SIZE: z.coerce.number().int().min(1).max(100).default(10),
     SYNC_MAX_RESPONSE_BYTES: z.coerce
       .number()
       .int()

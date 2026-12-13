@@ -33,6 +33,8 @@ data:
   CLUSTER_URL_ALLOW_LOOPBACK: 'false'
   SYNC_CONCURRENCY: {{ .Values.config.sync.concurrency | quote }}
   SYNC_PAGE_SIZE: {{ .Values.config.sync.pageSize | quote }}
+  SYNC_SBOM_PAGE_SIZE: {{ .Values.config.sync.sbomPageSize | quote }}
+  SBOM_ENABLED: {{ .Values.config.sbom.enabled | quote }}
   SYNC_REQUEST_TIMEOUT_MS: {{ .Values.config.sync.requestTimeoutMs | int64 | quote }}
   SYNC_MAX_RETRIES: {{ .Values.config.sync.maxRetries | quote }}
   SYNC_RETRY_BASE_DELAY_MS: {{ .Values.config.sync.retryBaseDelayMs | int64 | quote }}

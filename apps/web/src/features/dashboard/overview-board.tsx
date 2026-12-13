@@ -42,11 +42,11 @@ export function ExposurePanels({
   const current = overview.totals.occurrences;
   const occurrences = (p: TrendPoint) => p.occurrences;
   return (
-    <div className="grid gap-4 xl:grid-cols-3">
+    <div className="grid gap-4 2xl:grid-cols-3">
       <Panel
         title="Total exposure"
         meta={<span>Occurrences, last 30 days</span>}
-        className="xl:col-span-2"
+        className="2xl:col-span-2"
         data-testid="exposure-panel"
       >
         <div className="grid gap-6 lg:grid-cols-[minmax(0,auto)_minmax(0,1fr)] lg:items-end">
@@ -273,8 +273,10 @@ export function KeyFigures({
             ['Workloads', overview.reports],
             ['Images', overview.images],
           ].map(([label, value]) => (
-            <div key={label} className="flex flex-col">
-              <dt className="text-muted-foreground">{label}</dt>
+            <div key={label} className="flex min-w-0 flex-col">
+              <dt className="truncate text-muted-foreground" title={String(label)}>
+                {label}
+              </dt>
               <dd className="text-sm font-medium tabular-nums">{formatNumber(Number(value))}</dd>
             </div>
           ))}

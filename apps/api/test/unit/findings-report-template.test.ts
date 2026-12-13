@@ -5,6 +5,7 @@ import {
   escapeHtml,
   MostSevere,
   renderReportHtml,
+  TopCounter,
   renderReportText,
   type FindingsReportContent,
 } from '../../src/email/findings-report-template.js';
@@ -63,7 +64,11 @@ function content(overrides: Partial<FindingsReportContent> = {}): FindingsReport
     },
     severities: ['CRITICAL', 'HIGH'],
     top: [finding({ severity: 'CRITICAL', score: 9.8 }), finding()],
-    link: 'https://vulnfleet.example.com/findings?clusterId=x&namespace=payments',
+    topImages: [
+      { label: 'registry.example.com/acme/payments-api:1.4.2', findings: 90 },
+      { label: 'registry.example.com/acme/payments-worker:1.4.2', findings: 30 },
+    ],
+    topPackages: [{ label: 'libexample (deb)', findings: 120 }],
     portalUrl: 'https://vulnfleet.example.com',
     attachmentName: 'report.csv',
     ...overrides,
@@ -91,20 +96,48 @@ describe('MostSevere', () => {
   });
 });
 
+describe('TopCounter', () => {
+  it('keeps the largest counts, ties by label', () => {
+    const counter = new TopCounter();
+    for (const key of ['b', 'a', 'c', 'c', 'b', 'c']) counter.add(key);
+    expect(counter.top(2)).toEqual([
+      { label: 'c', findings: 3 },
+      { label: 'b', findings: 2 },
+    ]);
+  });
+});
+
 describe('renderReportHtml', () => {
-  it('lists the findings with the five columns, the totals, and the link', () => {
+  it('is laid out like the PDF: the project, the totals, the rankings, and the findings', () => {
     const html = renderReportHtml(content());
     for (const header of ['Severity', 'Vulnerability', 'Package', 'Workload', 'Image']) {
       expect(html).toContain(`>${header}</th>`);
     }
-    expect(html).toContain('Showing the 2 most severe of 120 findings');
-    expect(html).toContain('and in the attached CSV');
-    expect(html).toContain('Open the full report in Vulnfleet');
+    expect(html).toContain('VULNERABILITY REPORT');
+    expect(html).toContain('>payments</div>');
+    expect(html).toContain('Findings by severity');
+    expect(html).toContain('Critical 20 (16.7%)');
+    expect(html).toContain('Most affected images');
+    expect(html).toContain('registry.example.com/acme/payments-worker:1.4.2');
+    expect(html).toContain('Most affected packages');
+    expect(html).toContain('Showing the 2 most severe of 120 findings.');
+    expect(html).toContain('All of them are in the attached CSV.');
     expect(html).toContain('https://vulnfleet.example.com/vulnerabilities/CVE-');
-    expect(html).toContain('Alpha production (alpha)');
     expect(html).toContain('Dec 7, 2026, 11:04 PM UTC');
     // Severity is spelled out, never shown by color alone.
     expect(html).toContain('■ Critical');
+    // The project, not the tool or the cluster; no link to the portal list.
+    expect(html).not.toContain('Vulnfleet');
+    expect(html).not.toContain('Alpha production');
+    expect(html).not.toContain('/findings?');
+    // Without a logo: the built-in mark, drawn with HTML.
+    expect(html).not.toContain('cid:');
+  });
+
+  it('shows the Branding logo attached to the message', () => {
+    expect(renderReportHtml(content({ logoCid: 'report-logo@vulnfleet' }))).toContain(
+      'src="cid:report-logo@vulnfleet"',
+    );
   });
 
   it('escapes everything that comes from reports, the branding, or the sender', () => {
@@ -140,24 +173,27 @@ describe('renderReportHtml', () => {
         }),
       ),
     ).toContain('All 2 findings are listed.');
-    expect(renderReportHtml(content({ top: [], link: null }))).toContain(
+    expect(renderReportHtml(content({ top: [], topImages: [], topPackages: [] }))).toContain(
       'No findings match these filters.',
     );
-    expect(renderReportHtml(content({ link: null }))).not.toContain('Open the full report');
   });
 });
 
 describe('renderReportText', () => {
   it('has the same content as plain text', () => {
     const text = renderReportText(content({ note: 'Patch this week.' }));
-    expect(text).toContain('Cluster: Alpha production (alpha)');
+    expect(text).toContain('Vulnerability report: payments');
+    expect(text).toContain('Project: payments');
+    expect(text).not.toContain('Alpha production');
+    expect(text).not.toContain('Vulnfleet');
+    expect(text).toContain(
+      'Most affected images:\n  90  registry.example.com/acme/payments-api:1.4.2',
+    );
     expect(text).toContain('  Critical: 20');
     expect(text).toContain('Note from jeferson:\nPatch this week.');
     expect(text).toContain('- Critical 9.8  CVE-');
     expect(text).toContain('Showing the 2 most severe of 120 findings.');
-    expect(text).toContain(
-      'Full report: https://vulnfleet.example.com/findings?clusterId=x&namespace=payments',
-    );
+    expect(text).toContain('All of them are in the attached CSV.');
   });
 });
 

@@ -18,6 +18,8 @@ const fixtureFile = (path: string) => new URL(`../fixtures/${path}`, import.meta
 const SA = 'system:serviceaccount:vulnfleet-system:vulnfleet-reader';
 const NAMESPACED = ['payments-api', 'payments-worker', 'shop-cache'];
 const CLUSTER_SCOPED = ['cluster-node'];
+const SBOM_NAMESPACED = ['sbom-payments-api', 'sbom-payments-worker'];
+const SBOM_CLUSTER_SCOPED = ['sbom-cluster-node'];
 
 /** Strips server-owned metadata so a fixture can be applied as a new object. */
 function manifest(fixture: ReportFixture): string {
@@ -45,7 +47,12 @@ describe('collection from a kind cluster', () => {
   beforeAll(async () => {
     kubectl = createKubectl(await resolveE2eKubeconfig());
 
-    for (const crd of ['vulnerabilityreports', 'clustervulnerabilityreports']) {
+    for (const crd of [
+      'vulnerabilityreports',
+      'clustervulnerabilityreports',
+      'sbomreports',
+      'clustersbomreports',
+    ]) {
       await kubectl.ok(
         ['apply', '-f', '-'],
         readFileSync(fixtureFile(`crds/aquasecurity.github.io_${crd}.yaml`), 'utf8'),
@@ -67,7 +74,12 @@ describe('collection from a kind cluster', () => {
         JSON.stringify({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } }),
       );
     }
-    for (const name of [...NAMESPACED, ...CLUSTER_SCOPED]) {
+    for (const name of [
+      ...NAMESPACED,
+      ...CLUSTER_SCOPED,
+      ...SBOM_NAMESPACED,
+      ...SBOM_CLUSTER_SCOPED,
+    ]) {
       await kubectl.ok(['apply', '-f', '-'], manifest(loadReport(name)));
     }
 
@@ -114,6 +126,9 @@ describe('collection from a kind cluster', () => {
     expect(await canI('list', 'vulnerabilityreports.aquasecurity.github.io')).toBe('yes');
     expect(await canI('watch', 'clustervulnerabilityreports.aquasecurity.github.io')).toBe('yes');
     expect(await canI('delete', 'vulnerabilityreports.aquasecurity.github.io')).toBe('no');
+    expect(await canI('list', 'sbomreports.aquasecurity.github.io')).toBe('yes');
+    expect(await canI('list', 'clustersbomreports.aquasecurity.github.io')).toBe('yes');
+    expect(await canI('delete', 'sbomreports.aquasecurity.github.io')).toBe('no');
     expect(await canI('list', 'secrets')).toBe('no');
     expect(await canI('list', 'pods')).toBe('no');
     expect(await canI('create', 'serviceaccounts/token')).toBe('no');
@@ -142,6 +157,12 @@ describe('collection from a kind cluster', () => {
       orderBy: { namespace: 'asc' },
     });
     expect(namespaces.map((row) => row.namespace)).toEqual(['', 'payments', 'shop']);
+    // SBOM stage: both workloads of acme/payments-api share one image SBOM.
+    expect(outcome?.sbom).toMatchObject({ status: 'AVAILABLE', error: null });
+    expect(await collector.prisma.sbomReport.count({ where: { clusterId } })).toBe(
+      SBOM_NAMESPACED.length + SBOM_CLUSTER_SCOPED.length,
+    );
+    expect(await collector.prisma.imageSbom.count()).toBe(2);
   });
 
   it('removes a report that was deleted from the cluster', async () => {

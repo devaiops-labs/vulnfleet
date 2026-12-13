@@ -110,7 +110,7 @@ export function ImagesPage() {
                     <tr key={image.id} className={rowClass}>
                       <Td className="min-w-64 whitespace-normal">
                         <Link
-                          to={`/findings${toQueryString({ imageId: image.id, clusterId: params.clusterId, namespace: params.namespace })}`}
+                          to={`/images/${image.id}`}
                           className="font-mono text-xs break-all hover:underline"
                         >
                           {image.reference}
@@ -136,7 +136,13 @@ export function ImagesPage() {
                       <Td className="text-right tabular-nums">{formatNumber(image.clusters)}</Td>
                       <SeverityCells counts={image.totals.bySeverity} />
                       <Td className="text-right tabular-nums">
-                        {formatNumber(image.totals.occurrences)}
+                        <Link
+                          to={`/findings${toQueryString({ imageId: image.id, clusterId: params.clusterId, namespace: params.namespace })}`}
+                          className="hover:underline"
+                          title="Findings of this image"
+                        >
+                          {formatNumber(image.totals.occurrences)}
+                        </Link>
                       </Td>
                       <Td className="text-right tabular-nums">
                         {formatNumber(image.totals.uniqueVulnerabilities)}

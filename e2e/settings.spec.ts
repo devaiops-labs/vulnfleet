@@ -41,13 +41,14 @@ test.describe('vulnerability settings', () => {
     await expect(row).toContainText('Active');
     await expect(row).toContainText('e2e: risk accepted');
 
-    await page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: 'Overview' })
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await nav.getByRole('button', { name: 'Overview' }).click();
+    await nav
+      .getByRole('list', { name: 'Overview' })
+      .getByRole('link', { name: 'Vulnerabilities' })
       .click();
-    await expect(page.getByTestId('counting-note')).toContainText(
-      'Counting Critical, High and Medium vulnerabilities',
-    );
+    // The overview counts the severities chosen above: Medium is now in its ledger.
+    await expect(page.getByTestId('severity-ledger')).toContainText('Medium');
 
     await openSystem(page, 'Audit');
     await page.getByLabel('Action').selectOption({ label: 'Suppressions' });

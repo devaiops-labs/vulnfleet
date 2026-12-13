@@ -168,7 +168,7 @@ test.describe('branding', () => {
     const home = page.getByRole('link', { name: `${longName} home` });
     await expect(home).toHaveAttribute('title', longName);
     await expect(
-      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview' }),
+      page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Overview' }),
     ).toBeVisible();
     await noPageOverflow(page);
     // Preview: nothing spills out of its frame.

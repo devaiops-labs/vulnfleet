@@ -36,7 +36,7 @@ example Keycloak), and each user only sees the clusters and namespaces granted t
 > by Aqua Security. "Trivy" is a trademark of its owner.
 
 <p align="center">
-  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the fleet overview and its cluster picker, findings searched and filtered by severity, a findings report of one namespace sent by email, a vulnerability's detail, images, and the System area (groups, severity levels, suppressions, namespace exclusions, email), ending in the dark theme" width="100%"></a>
+  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the vulnerabilities overview and its cluster picker, findings searched and filtered for one namespace with Export PDF and Email report, a vulnerability's detail, images, the SBOM overview of a namespace with its PDF, SBOM components and an image's SBOM tab, the System area in the side menu, the menu collapsed to icons, and the dark theme" width="100%"></a>
 </p>
 
 ## Contents
@@ -71,18 +71,35 @@ history, and shows each team only what belongs to them.
 
 ## Features
 
-- **Fleet overview**: totals, occurrences by severity, unique vulnerabilities, fixable
-  findings, 7/30/90-day trends, most affected namespaces and images, and the freshness of
+- **Vulnerabilities overview**, under the Branding tagline: totals, occurrences by severity,
+  unique vulnerabilities, fixable findings, 7/30/90-day trends, most affected namespaces and images, and the freshness of
   every cluster (stale when the last successful sync is older than three intervals). A
   **Cluster** picker narrows the whole overview to one cluster; the choice stays in the URL
   (`/?clusterId=...`), so it can be bookmarked or shared.
 - **Drill-down** by cluster and namespace, including cluster-scoped reports (nodes, control plane).
 - **Findings**: every vulnerability occurrence with its package and ecosystem (from the
   package URL), installed and fixed versions, workload, image, and OS. Filter by cluster,
-  namespace, severity, fix availability, or free text, export to CSV, or email the findings
-  of one namespace of one cluster as a CSV report.
+  namespace, severity, fix availability, or free text, export to CSV, or, for one namespace,
+  email the vulnerability report or download it as a **PDF**.
 - **Vulnerabilities**: each CVE once, with where it occurs and every affected package version.
 - **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
+  Each image has its own page with **Vulnerabilities** and **SBOM** tabs.
+- **Side menu** (0.7.0): groups that expand in place. **Overview** has one overview per
+  report type (Vulnerabilities, SBOM); then one group per report type, **Vulnerabilities**
+  (Findings, Vulnerabilities, Images) and **SBOM** (Components, Images); then **System** for
+  platform admins. The group of the current page opens by itself, and the arrow at the bottom
+  collapses the menu to icons (remembered in the browser); on small screens the menu is a
+  drawer behind the menu button.
+- **SBOM** (0.7.0): **Overview > SBOM** and the **SBOM** group of the side menu open the
+  software bill of materials the Trivy Operator generates for each image. **Overview** with
+  counters (images, clusters, components, licenses, license coverage), components by type,
+  ecosystem, and license, the most used components, and the largest images, and **Export
+  PDF** with the complete SBOM of the selected namespace; **Components**,
+  one row per component, version, and image, with search ("where does this library run?"),
+  filters by type, license, and vulnerabilities, a **CVE?** column that links to the findings
+  of that package in that image, and CSV export; **Images**, with the CycloneDX document of
+  each image to download. Each image's SBOM is stored once, by digest, however many
+  workloads run it ([details](#sbom-reports)).
 - **Shareable views**: filters live in the URL.
 - **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional
   Keycloak single sign-on (OpenID Connect) with back-channel logout, set up in the portal:
@@ -98,11 +115,15 @@ history, and shows each team only what belongs to them.
 - **Namespace exclusions**: leave a whole namespace (platform components, test workloads) out
   of every number, list, chart, and export, in one cluster or in every cluster.
 - **Email reports**: with an SMTP server configured in the portal, anyone can email the
-  findings of a namespace they can see, filtered, as a report in the body of the message
-  (totals by severity and a table of the 50 most severe findings, with a link to the full
-  report in the portal) and every finding in a CSV attachment.
+  vulnerability report of a namespace they can see, filtered, in the body of the message
+  (with the Branding logo, totals by severity, the most affected images and packages, and
+  the 50 most severe findings) and every finding in a CSV attachment.
+- **PDF reports** (0.7.0): the vulnerability report and the complete SBOM of a namespace, as
+  professional documents about the project, with the Branding logo
+  ([details](#pdf-reports)).
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
-  (branding, severity levels, suppressions, single sign-on, email) behind one menu entry.
+  (branding, severity levels, suppressions, single sign-on, email) in one group of the side
+  menu.
 - **Audit log** of every sign-in, change, and export.
 - **Branding**: product name, tagline, sign-in message, footer, accent color, logos, and favicon,
   changed from the UI.
@@ -116,6 +137,10 @@ All screenshots show fictional demo data.
 | Findings                                                                                                               | Vulnerability detail                                                                                                        |
 | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)                              | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png)             |
+| **SBOM overview**                                                                                                      | **SBOM components**                                                                                                         |
+| [![SBOM overview](docs/images/screenshots/sbom-overview.png)](docs/images/screenshots/sbom-overview.png)               | [![SBOM components](docs/images/screenshots/sbom-components.png)](docs/images/screenshots/sbom-components.png)              |
+| **SBOM of an image**                                                                                                   | **Side menu collapsed**                                                                                                     |
+| [![SBOM of an image](docs/images/screenshots/image-sbom.png)](docs/images/screenshots/image-sbom.png)                  | [![Side menu collapsed](docs/images/screenshots/menu-collapsed.png)](docs/images/screenshots/menu-collapsed.png)            |
 | **Images**                                                                                                             | **Cluster**                                                                                                                 |
 | [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                                    | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                                      |
 | **Group grants and members**                                                                                           | **Audit log**                                                                                                               |
@@ -237,9 +262,9 @@ Registry, with the chart version and `appVersion` equal to the release, next to 
 images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with build provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.6.1
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.6.1 --owner devaiops-labs
-gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.1 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.7.0
+gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.7.0 --owner devaiops-labs
+gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.7.0 --owner devaiops-labs
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -300,7 +325,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.6.1 --owner de
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.6.1 -n vulnfleet -f my-values.yaml
+     --version 0.7.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -333,8 +358,10 @@ server over HTTPS.
 
 [`deploy/cluster-rbac/vulnfleet-reader.yaml`](deploy/cluster-rbac/vulnfleet-reader.yaml)
 creates a namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
-`vulnerabilityreports` and `clustervulnerabilityreports` only (no Secrets, no Pods), its
-binding, and a long-lived token.
+`vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, and
+`clustersbomreports` only (no Secrets, no Pods), its binding, and a long-lived token.
+Clusters registered before 0.7.0 need the manifest (or the setup commands) applied again to
+show SBOMs; until then their vulnerabilities are collected as before.
 
 ```bash
 kubectl config current-context        # make sure this is the cluster you are onboarding
@@ -342,6 +369,7 @@ kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
 
 SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
 kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA   # yes
+kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA            # yes
 kubectl auth can-i list secrets -A --as=$SA                                      # no
 ```
 
@@ -408,9 +436,9 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 | **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV; email reports |
 | **User without groups** | Nothing                      | Sign in                                                                             |
 
-Administration lives in **System** (main menu, platform admins only), with a side menu:
-Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions, Single
-sign on, Email).
+Administration lives in **System** (a group of the side menu, platform admins only), which
+expands to Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels,
+Suppressions, Single sign on, Email).
 
 1. **Users**: admins create local users with a temporary password that must be changed at
    first sign-in. Single sign-on users appear at their first sign-in. Every new user, local
@@ -461,6 +489,31 @@ location, counts once. Details in [ADR 0016](docs/adr/0016-latest-report-per-wor
 platform admin, local or single sign-on, is promoted explicitly in **System > Users**; signing
 in through Keycloak never grants a role.
 
+### SBOM reports
+
+The Trivy Operator writes an `SbomReport` (CycloneDX) for each workload container, and a
+`ClusterSbomReport` for node and control plane components, when SBOM generation is on (its
+`sbomGenerationEnabled` setting, on by default). The collector lists them after the
+vulnerability reports, in a separate stage with a smaller page (`SYNC_SBOM_PAGE_SIZE`, 10 by
+default), because one SBOM can be close to 1.5 MB.
+
+- **Stored once per image.** Components are stored by image digest (or by reference when a
+  report has no digest): the same image in 50 pods is one SBOM. The CycloneDX document is
+  kept gzip-compressed for the download, exactly as the operator reported it.
+- **Same rules as vulnerabilities.** Access by cluster and namespace, only the newest report
+  of each workload, and namespace exclusions apply to SBOMs too.
+- **CVE? column.** A component is matched to the findings of the same image by package name
+  and installed version (maven `group:name` and npm `@scope/name` included; an rpm epoch is
+  ignored).
+- **SBOM unavailable.** A cluster whose reader cannot list `sbomreports` (HTTP 403: apply the
+  current RBAC) or that has no SBOM CRD (HTTP 404: SBOM generation off or an old operator)
+  shows "SBOM unavailable" in the SBOM area. Any other failure keeps the SBOMs of the previous
+  sync. Neither ever fails the sync of vulnerabilities.
+- **Off switch.** `SBOM_ENABLED=false` (`config.sbom.enabled: false` in the Helm chart) stops
+  the listing and hides the SBOM area. Stored SBOMs are kept.
+
+Details in [ADR 0021](docs/adr/0021-sbom-reports.md).
+
 ### Email reports
 
 A platform admin sets up outgoing email in **System > Settings > Email**: the SMTP server
@@ -473,16 +526,41 @@ With the Helm chart and its NetworkPolicies on, the api needs `networkPolicy.smt
 
 On the **Findings** page, select a cluster **and** a namespace (both are required, to keep
 reports small), set any other filter, add an optional note, and choose **Email report**. The
-recipient gets the report in the body of the message, styled like the Findings page: the
-cluster, namespace, and filters, the totals by severity and fixable findings, and a table of
-the 50 most severe findings with the columns **Severity**, **Vulnerability**, **Package**,
-**Workload**, and **Image**. Below the table, a button opens the full report in the portal
-(with `PUBLIC_URL` set). The message also has a plain-text version for mail clients without
-HTML, and every matching finding in a CSV attachment with the same columns as the export.
-Reports only cover what the
+recipient gets the vulnerability report of the project (the namespace) in the body of the
+message, with the layout of the PDF: the logo configured in **Branding** (attached inline, so
+no remote image is loaded), the namespace as the title, the filters, the totals by severity
+and fixable findings, findings by severity, the most affected images and packages, the note,
+and a table of the 50 most severe findings with the columns **Severity**, **Vulnerability**,
+**Package**, **Workload**, and **Image**. The subject is
+`Vulnerability report: <namespace> (<date>)`; the cluster and the product name are not
+mentioned. The message also has a plain-text version for mail clients without HTML, and every
+matching finding in a CSV attachment with the same columns as the export. Reports only cover what the
 sender can see, are limited in size and per person and hour (`EMAIL_REPORT_MAX_ROWS`,
 `EMAIL_REPORT_MAX_BYTES`, `EMAIL_REPORTS_PER_HOUR`), and each one is in the audit log with
 its recipient and filters.
+
+### PDF reports
+
+With a cluster and a namespace selected, **Export PDF** downloads a report about the project,
+the namespace, in landscape A4:
+
+- **Findings > Export PDF**: the vulnerability report. Cover with the facts (findings,
+  unique vulnerabilities, fixable, filters), then **1. Executive summary** (totals by
+  severity, findings by severity, the most affected images and packages), **2. Most severe
+  findings** (the 50 most severe), and **3. About this report**. It does not need email.
+- **SBOM overview > Export PDF**: the complete software bill of materials. Cover with the
+  facts (images, workloads, components, licenses, CycloneDX version), then **1. Executive
+  summary** (counters, license coverage, components by type and ecosystem), **2. Licenses**,
+  **3. Images and workloads**, **4. Component inventory** (one section per image with every
+  component, its version, package URL, licenses, and known CVEs), and **5. About this
+  report**.
+
+Each report has the logo configured in **Branding** on the cover and on every page (PNG or
+JPEG; otherwise the built-in mark), bookmarks per chapter, and page numbers. The cluster and
+the product name are not printed. PDFs are built by the api with the standard PDF fonts
+(characters outside Latin-1 print as "?"), only cover what the person can see, and every
+download is in the audit log (`report.downloaded`). Details in
+[ADR 0022](docs/adr/0022-pdf-reports.md).
 
 ### Single sign-on (Keycloak)
 
@@ -538,6 +616,8 @@ and comments is in [`.env.example`](.env.example); the Helm chart maps them to v
 | `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES`       | `5` / `15`                  | Local account lockout.                                                                      |
 | `SYNC_CONCURRENCY`                                | `4`                         | Clusters synced in parallel by one collector.                                               |
 | `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                          |
+| `SBOM_ENABLED`                                    | `true`                      | List SBOM reports and show the SBOM area ([SBOM reports](#sbom-reports)).                   |
+| `SYNC_SBOM_PAGE_SIZE`                             | `10`                        | SBOM reports per list request (1-100).                                                      |
 | `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                   |
 | `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                         |
 | `EMAIL_REPORT_MAX_ROWS`                           | `20000`                     | Largest findings report sent by email, in rows.                                             |
@@ -562,6 +642,7 @@ web never proxies `/metrics`. Labels never carry ids, tokens, or URLs.
 | `vulnfleet_http_requests_total`, `vulnfleet_http_request_duration_seconds`      | HTTP requests by route template and status                     |
 | `vulnfleet_sync_runs_total`, `vulnfleet_sync_duration_seconds`                  | Sync runs by outcome, and their duration                       |
 | `vulnfleet_sync_invalid_reports_total`                                          | Reports skipped because they were malformed                    |
+| `vulnfleet_sbom_syncs_total`                                                    | SBOM stages by outcome (available, unavailable, failed)        |
 | `vulnfleet_cluster_up`, `vulnfleet_cluster_last_success_timestamp_seconds`      | Per-cluster health and freshness                               |
 | `vulnfleet_cluster_reports`, `vulnfleet_cluster_findings`, `vulnfleet_clusters` | Per-cluster and fleet size (current reports, counted findings) |
 
@@ -638,10 +719,14 @@ Done ([changelog](CHANGELOG.md)):
   portal, and findings reports of a namespace sent by email.
 - 0.6.0: the Helm chart can run PostgreSQL itself (`postgresql.enabled`), and a
   trademark policy (`TRADEMARKS.md`). 0.6.1 fixes the first-install migration with it.
+- 0.7.0: SBOM reports of the Trivy Operator: an SBOM area (overview, components, images),
+  SBOM and vulnerability tabs on each image, CycloneDX download, and CSV export; PDF reports
+  of a namespace (vulnerabilities and SBOM) with the Branding logo, an emailed report with
+  the same layout, and a side menu with one group per report type.
 
 Planned or under consideration (contributions welcome):
 
-- Other Trivy Operator reports (config audit, exposed secrets, SBOM, compliance)
+- Other Trivy Operator reports (config audit, exposed secrets, compliance)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings, and
   scheduled email reports
 - Group sync from OIDC claims

@@ -13,6 +13,7 @@ import type { Request } from 'express';
 import {
   recipientAllowed,
   type FindingExportQuery,
+  type FindingsReportQuery,
   type FindingsReportResultDto,
   type SendFindingsReportInput,
   type Severity,
@@ -29,12 +30,14 @@ import { EmailSettingsService } from './email-settings.service.js';
 import { EmailRepository } from './email.repository.js';
 import {
   MostSevere,
+  TopCounter,
   renderReportHtml,
   renderReportText,
   REPORT_TABLE_MAX_ROWS,
   SEVERITY_LABEL,
   type FindingsReportContent,
 } from './findings-report-template.js';
+import { renderFindingsReportPdf } from './findings-report-pdf.js';
 import { describeMailError, MAIL_SENDER, type MailSender } from './mailer.js';
 
 const HOUR_MS = 3_600_000;
@@ -72,7 +75,7 @@ export class FindingsReportService {
     now = new Date(),
   ): Promise<FindingsReportResultDto> {
     const { to, note, ...filters } = input;
-    const query: FindingExportQuery = filters;
+    const query: FindingsReportQuery = filters;
     const active = await this.email.active();
     if (!active) throw new ConflictException('Email is not configured: ask a platform admin');
     if (!recipientAllowed(to, active.allowedDomains)) {
@@ -91,95 +94,22 @@ export class FindingsReportService {
       );
     }
 
-    const scope = await this.access.resolve(context.principal);
-    const options = await this.dashboard.filterOptions(scope);
-    const cluster = options.clusters.find((entry) => entry.id === query.clusterId);
-    const visible = options.namespaces.some(
-      (entry) => entry.clusterId === query.clusterId && entry.namespace === query.namespace,
-    );
-    if (!cluster || !visible) throw new NotFoundException('Cluster or namespace not found');
-
-    const batches = await this.dashboard.exportFindings(
-      scope,
-      query,
-      this.env.EMAIL_REPORT_MAX_ROWS,
-      'The report',
-    );
-    const parts = [FINDING_CSV_HEADER];
-    let bytes = Buffer.byteLength(FINDING_CSV_HEADER);
-    let rows = 0;
-    let fixable = 0;
-    const bySeverity: Record<Severity, number> = {
-      CRITICAL: 0,
-      HIGH: 0,
-      MEDIUM: 0,
-      LOW: 0,
-      UNKNOWN: 0,
-    };
-    const unique = new Set<string>();
-    const top = new MostSevere(REPORT_TABLE_MAX_ROWS);
-    for await (const batch of batches) {
-      for (const row of batch) {
-        const finding = toFindingDto(row);
-        const line = findingCsvRow(finding);
-        bytes += Buffer.byteLength(line);
-        if (bytes > this.env.EMAIL_REPORT_MAX_BYTES) {
-          throw new UnprocessableEntityException(
-            `The report is larger than ${formatBytes(this.env.EMAIL_REPORT_MAX_BYTES)}. Narrow the filters.`,
-          );
-        }
-        parts.push(line);
-        rows += 1;
-        bySeverity[finding.severity] += 1;
-        if (finding.hasFix) fixable += 1;
-        unique.add(finding.vulnerabilityId);
-        top.add(finding);
-      }
-    }
-
-    const [brand, counted] = await Promise.all([
-      this.branding.get(),
-      this.repository.countedSeverities(),
-    ]);
-    const day = now.toISOString().slice(0, 10);
-    const location = `${cluster.name}/${query.namespace}`;
-    const link = this.env.PUBLIC_URL
-      ? `${this.env.PUBLIC_URL}/findings?${new URLSearchParams(
-          Object.entries({
-            clusterId: query.clusterId,
-            namespace: query.namespace,
-            severity: query.severity?.join(','),
-            fixable: query.fixable === undefined ? undefined : String(query.fixable),
-            q: query.q,
-            vulnerabilityId: query.vulnerabilityId,
-            imageId: query.imageId,
-          }).filter(
-            (entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== '',
-          ),
-        ).toString()}`
-      : null;
-    const filename = `vulnfleet-findings-${cluster.name}-${query.namespace}-${day}.csv`;
+    const report = await this.collect(query, context.principal, {
+      maxRows: this.env.EMAIL_REPORT_MAX_ROWS,
+      maxBytes: this.env.EMAIL_REPORT_MAX_BYTES,
+      csv: true,
+      now,
+    });
+    const { cluster, rows, bytes, parts, day } = report;
+    // The namespace is the project: the cluster is not part of the names.
+    const filename = `vulnfleet-findings-${query.namespace}-${day}.csv`;
+    const logo = await this.branding.pdfLogo();
+    const logoCid = logo ? 'report-logo@vulnfleet' : null;
     const content: FindingsReportContent = {
-      productName: brand.productName,
-      tagline: brand.tagline,
-      accentColor: brand.accentColor,
-      accentForeground: brand.accentForeground,
-      clusterName: cluster.name,
-      clusterDisplayName: cluster.displayName,
-      namespace: input.namespace,
-      filters: describeFilters(query),
-      generatedAt: now,
-      sender: context.principal.label,
+      ...report.content,
       note,
-      totals: { occurrences: rows, unique: unique.size, fixable, bySeverity },
-      severities:
-        query.severity && query.severity.length > 0
-          ? counted.filter((severity) => query.severity?.includes(severity))
-          : counted,
-      top: top.list,
-      link,
-      portalUrl: this.env.PUBLIC_URL ?? null,
       attachmentName: filename,
+      logoCid,
     };
     const details = {
       to,
@@ -194,11 +124,22 @@ export class FindingsReportService {
       await this.mail(active.connection, {
         from: active.from,
         to,
-        subject: `${brand.productName} findings report: ${location} (${day})`,
+        subject: `Vulnerability report: ${query.namespace} (${day})`,
         text: renderReportText(content),
         html: renderReportHtml(content),
         attachments: [
           { filename, content: parts.join(''), contentType: 'text/csv; charset=utf-8' },
+          // The Branding logo, shown inline by its content id (no remote image to load).
+          ...(logo && logoCid
+            ? [
+                {
+                  filename: `logo.${logo.contentType === 'image/jpeg' ? 'jpg' : 'png'}`,
+                  content: logo.data,
+                  contentType: logo.contentType,
+                  cid: logoCid,
+                },
+              ]
+            : []),
         ],
       });
     } catch (error) {
@@ -220,6 +161,137 @@ export class FindingsReportService {
       details: { ...details, ok: true },
     });
     return { to, rows, attachmentBytes: bytes };
+  }
+
+  /**
+   * The same report as a PDF (docs/adr/0022), for any signed-in user, without email: the
+   * totals and the most severe findings. No CSV is built, so only EXPORT_MAX_ROWS applies.
+   * Audited as report.downloaded.
+   */
+  async pdfReport(
+    query: FindingsReportQuery,
+    context: Context,
+    now = new Date(),
+  ): Promise<{ filename: string; pdf: Buffer }> {
+    const report = await this.collect(query, context.principal, {
+      maxRows: this.env.EXPORT_MAX_ROWS,
+      csv: false,
+      now,
+    });
+    const pdf = await renderFindingsReportPdf(
+      { ...report.content, note: null, attachmentName: null },
+      await this.branding.pdfLogo(),
+    );
+    const filename = `vulnfleet-findings-${query.namespace}-${report.day}.pdf`;
+    await this.audit.record({
+      ...context,
+      action: 'report.downloaded',
+      targetType: 'findings',
+      details: {
+        format: 'pdf',
+        clusterId: query.clusterId,
+        cluster: report.cluster.name,
+        namespace: query.namespace,
+        filters: query,
+        rows: report.rows,
+        bytes: pdf.length,
+      },
+    });
+    return { filename, pdf };
+  }
+
+  /**
+   * Reads the findings of the report through AccessScope: the totals, the most severe ones,
+   * and, for email, the CSV attachment. A cluster or namespace outside the scope is 404.
+   */
+  private async collect(
+    query: FindingsReportQuery,
+    principal: Principal,
+    options: { maxRows: number; maxBytes?: number; csv: boolean; now: Date },
+  ) {
+    const scope = await this.access.resolve(principal);
+    const filterOptions = await this.dashboard.filterOptions(scope);
+    const cluster = filterOptions.clusters.find((entry) => entry.id === query.clusterId);
+    const visible = filterOptions.namespaces.some(
+      (entry) => entry.clusterId === query.clusterId && entry.namespace === query.namespace,
+    );
+    if (!cluster || !visible) throw new NotFoundException('Cluster or namespace not found');
+
+    const batches = await this.dashboard.exportFindings(
+      scope,
+      query,
+      options.maxRows,
+      'The report',
+    );
+    const parts = options.csv ? [FINDING_CSV_HEADER] : [];
+    let bytes = options.csv ? Buffer.byteLength(FINDING_CSV_HEADER) : 0;
+    let rows = 0;
+    let fixable = 0;
+    const bySeverity: Record<Severity, number> = {
+      CRITICAL: 0,
+      HIGH: 0,
+      MEDIUM: 0,
+      LOW: 0,
+      UNKNOWN: 0,
+    };
+    const unique = new Set<string>();
+    const top = new MostSevere(REPORT_TABLE_MAX_ROWS);
+    const images = new TopCounter();
+    const packages = new TopCounter();
+    for await (const batch of batches) {
+      for (const row of batch) {
+        const finding = toFindingDto(row);
+        if (options.csv) {
+          const line = findingCsvRow(finding);
+          bytes += Buffer.byteLength(line);
+          if (options.maxBytes !== undefined && bytes > options.maxBytes) {
+            throw new UnprocessableEntityException(
+              `The report is larger than ${formatBytes(options.maxBytes)}. Narrow the filters.`,
+            );
+          }
+          parts.push(line);
+        }
+        rows += 1;
+        bySeverity[finding.severity] += 1;
+        if (finding.hasFix) fixable += 1;
+        unique.add(finding.vulnerabilityId);
+        top.add(finding);
+        images.add(finding.image);
+        packages.add(
+          finding.packageEcosystem
+            ? `${finding.packageName} (${finding.packageEcosystem})`
+            : finding.packageName,
+        );
+      }
+    }
+
+    const [brand, counted] = await Promise.all([
+      this.branding.get(),
+      this.repository.countedSeverities(),
+    ]);
+    const day = options.now.toISOString().slice(0, 10);
+    const content: Omit<FindingsReportContent, 'note' | 'attachmentName'> = {
+      productName: brand.productName,
+      tagline: brand.tagline,
+      accentColor: brand.accentColor,
+      accentForeground: brand.accentForeground,
+      clusterName: cluster.name,
+      clusterDisplayName: cluster.displayName,
+      namespace: query.namespace,
+      filters: describeFilters(query),
+      generatedAt: options.now,
+      sender: principal.label,
+      totals: { occurrences: rows, unique: unique.size, fixable, bySeverity },
+      severities:
+        query.severity && query.severity.length > 0
+          ? counted.filter((severity) => query.severity?.includes(severity))
+          : counted,
+      top: top.list,
+      topImages: images.top(),
+      topPackages: packages.top(),
+      portalUrl: this.env.PUBLIC_URL ?? null,
+    };
+    return { cluster, rows, bytes, parts, day, content };
   }
 }
 

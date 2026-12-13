@@ -25,6 +25,7 @@ export class MetricsService {
   private readonly syncRuns: Counter<'cluster' | 'status'>;
   private readonly syncDuration: Histogram<'cluster' | 'status'>;
   private readonly invalidReports: Counter<'cluster'>;
+  private readonly sbomSyncs: Counter<'cluster' | 'status'>;
   /** Cluster rows of the scrape in progress, shared by the per-cluster gauges. */
   private clusterRows: Promise<ClusterMetricsRow[]> | undefined;
 
@@ -75,6 +76,13 @@ export class MetricsService {
       registers: [this.registry],
     });
 
+    this.sbomSyncs = new Counter({
+      name: 'vulnfleet_sbom_syncs_total',
+      help: 'SBOM stages of cluster syncs, by status (available, unavailable, failed).',
+      labelNames: ['cluster', 'status'],
+      registers: [this.registry],
+    });
+
     if (component === 'collector') this.registerClusterGauges();
   }
 
@@ -91,6 +99,10 @@ export class MetricsService {
     if (sample.reportsSkipped > 0) {
       this.invalidReports.inc({ cluster: sample.cluster }, sample.reportsSkipped);
     }
+  }
+
+  recordSbomSync(cluster: string, status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED'): void {
+    this.sbomSyncs.inc({ cluster, status: status.toLowerCase() });
   }
 
   async render(): Promise<string> {

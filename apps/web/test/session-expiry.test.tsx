@@ -88,6 +88,7 @@ describe('session expiry', () => {
     });
     session.expire();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Vulnerabilities' }));
     await user.click(screen.getByRole('link', { name: 'Findings' }));
 
     expect(await screen.findByTestId('session-expired')).toBeInTheDocument();

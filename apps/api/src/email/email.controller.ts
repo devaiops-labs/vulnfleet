@@ -8,14 +8,24 @@ import {
   Inject,
   Post,
   Put,
+  Query,
   Req,
+  Res,
 } from '@nestjs/common';
-import { ApiBody, ApiHeader, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import {
+  ApiBody,
+  ApiHeader,
+  ApiOperation,
+  ApiProduces,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 import {
   adminEmailSettingsSchema,
   emailStatusSchema,
   emailTestResultSchema,
+  findingsReportQuerySchema,
   findingsReportResultSchema,
   sendFindingsReportSchema,
   testEmailSettingsSchema,
@@ -23,6 +33,7 @@ import {
   type AdminEmailSettingsDto,
   type EmailStatusDto,
   type EmailTestResultDto,
+  type FindingsReportQuery,
   type FindingsReportResultDto,
   type SendFindingsReportInput,
   type TestEmailSettingsInput,
@@ -30,6 +41,7 @@ import {
 } from '@vulnfleet/shared';
 import { CurrentPrincipal, PlatformAdminOnly } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
+import { sendPdf } from '../common/pdf.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
 import { EmailSettingsService } from './email-settings.service.js';
 import { FindingsReportService } from './findings-report.service.js';
@@ -70,6 +82,23 @@ export class EmailController {
     @Req() request: Request,
   ): Promise<FindingsReportResultDto> {
     return this.reports.sendReport(body, { principal, request });
+  }
+
+  @Get('findings/report.pdf')
+  @ApiOperation({
+    summary: 'The findings report of one namespace of one cluster, filtered, as a PDF',
+  })
+  @ApiProduces('application/pdf')
+  @ApiResponse({ status: 404, description: 'The cluster or namespace is not in scope' })
+  @ApiResponse({ status: 422, description: 'More findings than EXPORT_MAX_ROWS' })
+  async pdf(
+    @Query(zod(findingsReportQuerySchema)) query: FindingsReportQuery,
+    @CurrentPrincipal() principal: Principal,
+    @Req() request: Request,
+    @Res() response: Response,
+  ): Promise<void> {
+    const { filename, pdf } = await this.reports.pdfReport(query, { principal, request });
+    sendPdf(response, filename, pdf);
   }
 }
 

@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { auditEventListSchema, BRAND, brandingSchema } from '@vulnfleet/shared';
 import { SYSTEM_ACTOR } from '../../src/auth/principal.js';
+import { BrandingService } from '../../src/branding/branding.service.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
 import { createTestDatabase, sqlClient } from '../helpers/database.js';
@@ -227,6 +228,10 @@ describe('branding', () => {
       .get('/api/v1/branding/assets/logo-light')
       .set('If-None-Match', etag)
       .expect(304);
+
+    // PDF reports print the light logo (paper is white).
+    const printed = await testApp.app.get(BrandingService).pdfLogo();
+    expect(printed?.data.equals(logo)).toBe(true);
 
     const [event] = await audit('branding.asset_uploaded');
     expect(event?.details).toMatchObject({

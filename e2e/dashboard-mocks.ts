@@ -268,6 +268,21 @@ const RESPONSES: Record<string, unknown> = {
       },
     ],
   },
+  '/api/v1/settings/vulnerabilities': {
+    severities: ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'],
+    activeSuppressions: 0,
+    namespaceExclusions: 0,
+    updatedAt: null,
+  },
+  '/api/v1/images/totals': { images: 2, workloads: 3, totals },
+  '/api/v1/sbom/status': { enabled: false, clusters: [] },
+  '/api/v1/settings/email': { enabled: false, allowedDomains: [] },
+  '/api/v1/vulnerabilities/totals': {
+    uniqueVulnerabilities: 9,
+    bySeverity: counts(3, 4, 3, 1, 1),
+    fixable: 7,
+    occurrences: 12,
+  },
   '/api/v1/filter-options': {
     clusters: [{ id: ALPHA, name: 'alpha', displayName: 'Alpha production' }],
     namespaces: [{ clusterId: ALPHA, namespace: 'payments' }],

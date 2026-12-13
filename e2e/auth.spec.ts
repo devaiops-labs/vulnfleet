@@ -85,7 +85,7 @@ test.describe('authentication', () => {
     await expect(page.getByTestId('current-user')).toContainText('Carol Local');
     await expect(page.getByTestId('current-user')).toContainText('Local account');
     await expect(
-      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'System' }),
+      page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'System' }),
     ).toHaveCount(0);
     expect((await page.request.get('/api/v1/admin/users')).status()).toBe(403);
 

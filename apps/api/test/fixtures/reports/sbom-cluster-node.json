@@ -1,0 +1,76 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ClusterSbomReport",
+  "metadata": {
+    "name": "node-kube-proxy",
+    "uid": "uid-node-kube-proxy",
+    "resourceVersion": "100",
+    "labels": {
+      "trivy-operator.resource.kind": "Node",
+      "trivy-operator.resource.name": "kind-control-plane",
+      "trivy-operator.container.name": "kube-proxy"
+    }
+  },
+  "report": {
+    "updateTimestamp": "2099-01-02T10:00:00Z",
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.69.3"
+    },
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "artifact": {
+      "repository": "kube-proxy",
+      "tag": "v1.37.0",
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "summary": {
+      "componentsCount": 1,
+      "dependenciesCount": 2
+    },
+    "components": {
+      "bomFormat": "CycloneDX",
+      "specVersion": "1.5",
+      "serialNumber": "urn:uuid:00000000-0000-4000-8000-840817226029",
+      "version": 1,
+      "metadata": {
+        "timestamp": "2099-01-02T10:00:00Z",
+        "component": {
+          "bom-ref": "root",
+          "type": "container",
+          "name": "kube-proxy"
+        }
+      },
+      "components": [
+        {
+          "bom-ref": "pkg:golang/k8s.io/kubernetes@v1.37.0",
+          "type": "library",
+          "name": "k8s.io/kubernetes",
+          "version": "v1.37.0",
+          "purl": "pkg:golang/k8s.io/kubernetes@v1.37.0",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        }
+      ],
+      "dependencies": [
+        {
+          "ref": "root",
+          "dependsOn": ["pkg:golang/k8s.io/kubernetes@v1.37.0"]
+        }
+      ]
+    }
+  }
+}

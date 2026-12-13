@@ -10,3 +10,4 @@ export * from './schemas/branding.js';
 export * from './schemas/settings.js';
 export * from './schemas/sso.js';
 export * from './schemas/email.js';
+export * from './schemas/sbom.js';

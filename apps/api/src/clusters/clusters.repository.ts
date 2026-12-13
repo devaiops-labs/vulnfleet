@@ -46,6 +46,10 @@ export class ClustersRepository {
       | 'reportCount'
       | 'findingCount'
       | 'policyFingerprint'
+      | 'sbomStatus'
+      | 'sbomError'
+      | 'sbomSyncedAt'
+      | 'sbomReportCount'
     > &
       EncryptedToken,
   ): Promise<ClusterRecord> {

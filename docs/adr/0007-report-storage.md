@@ -33,3 +33,9 @@ because of a failed or partial listing.
 
 - Rewriting is proportional to what changed, not to the size of the cluster.
 - A cluster that stops responding keeps its last known data, shown as stale in the UI.
+
+## Update (0.7.0)
+
+SBOM reports are stored by image, not by report ([ADR 0021](0021-sbom-reports.md)): one
+gzipped CycloneDX document and its components per image digest, shared by every report of
+that image, rewritten only when the hash of the BOM changes.

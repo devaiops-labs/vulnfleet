@@ -14,7 +14,9 @@ test.describe('foundation', () => {
 
     await expect(page.getByRole('link', { name: `${BRAND.name} home` })).toBeVisible();
     await expect(page.getByTestId('tagline')).toHaveText(BRAND.tagline);
-    await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Vulnerabilities', exact: true }),
+    ).toBeVisible();
     await expect(page.getByTestId('app-footer')).toHaveText(/not affiliated with Aqua Security/);
     expect(consoleErrors).toEqual([]);
   });
@@ -47,6 +49,8 @@ test.describe('foundation', () => {
   test('keeps the API closed without a session (AUTH_MODE=session)', async ({ request }) => {
     expect((await request.get('/api/v1/overview')).status()).toBe(401);
     expect((await request.get('/api/v1/findings/export.csv')).status()).toBe(401);
+    expect((await request.get('/api/v1/findings/report.pdf')).status()).toBe(401);
+    expect((await request.get('/api/v1/sbom/report.pdf')).status()).toBe(401);
     expect((await request.get('/api/v1/admin/users')).status()).toBe(401);
     expect((await request.get('/api/v1/auth/config')).status()).toBe(200);
   });

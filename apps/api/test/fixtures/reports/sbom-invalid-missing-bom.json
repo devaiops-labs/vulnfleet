@@ -1,0 +1,36 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "SbomReport",
+  "metadata": {
+    "name": "replicaset-broken-7d9f8b6c5-app",
+    "uid": "uid-replicaset-broken-7d9f8b6c5-app",
+    "resourceVersion": "100",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "broken-7d9f8b6c5",
+      "trivy-operator.container.name": "app",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "updateTimestamp": "2099-01-02T10:00:00Z",
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.69.3"
+    },
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "artifact": {
+      "repository": "acme/broken",
+      "tag": "1",
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "summary": {
+      "componentsCount": 0,
+      "dependenciesCount": 2
+    }
+  }
+}

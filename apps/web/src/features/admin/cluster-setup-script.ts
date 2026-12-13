@@ -38,7 +38,11 @@ metadata:
     app.kubernetes.io/part-of: vulnfleet
 rules:
   - apiGroups: ['aquasecurity.github.io']
-    resources: ['vulnerabilityreports', 'clustervulnerabilityreports']
+    resources:
+      - vulnerabilityreports
+      - clustervulnerabilityreports
+      - sbomreports
+      - clustersbomreports
     verbs: ['get', 'list', 'watch']
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -114,10 +118,12 @@ if [ -z "$TOKEN" ] || [ -z "$CA" ]; then
 fi
 SERVER=$(kubectl config view --minify --context "$CONTEXT" -o jsonpath='{.clusters[0].cluster.server}')
 
-# 5. Check the permissions: yes, yes, no, no
+# 5. Check the permissions: yes, yes, yes, yes, no, no
 SA="system:serviceaccount:$NAMESPACE:vulnfleet-reader"
 echo "list vulnerabilityreports:        $(kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as="$SA" || true)"
 echo "list clustervulnerabilityreports: $(kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as="$SA" || true)"
+echo "list sbomreports:                 $(kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as="$SA" || true)"
+echo "list clustersbomreports:          $(kubectl auth can-i list clustersbomreports.aquasecurity.github.io --as="$SA" || true)"
 echo "list secrets:                     $(kubectl auth can-i list secrets -A --as="$SA" || true)"
 echo "list pods:                        $(kubectl auth can-i list pods -A --as="$SA" || true)"
 

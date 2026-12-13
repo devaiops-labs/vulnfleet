@@ -18,7 +18,13 @@ export interface OutgoingMessage {
   text: string;
   /** HTML alternative of the text, when there is one. */
   html?: string;
-  attachments?: { filename: string; content: string; contentType: string }[];
+  /** `cid` makes an inline image, referenced from the HTML as `cid:<id>`. */
+  attachments?: {
+    filename: string;
+    content: string | Buffer;
+    contentType: string;
+    cid?: string;
+  }[];
 }
 
 /** Sends one message; replaced in tests. */

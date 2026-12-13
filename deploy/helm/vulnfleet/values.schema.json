@@ -103,10 +103,24 @@
             }
           }
         },
+        "sbom": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "sync": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "sbomPageSize": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
             "concurrency": {
               "type": "integer",
               "minimum": 1,

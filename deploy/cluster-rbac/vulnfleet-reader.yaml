@@ -1,5 +1,6 @@
 # Vulnfleet read-only access for one monitored cluster.
-# Grants get/list/watch on the two Trivy Operator report CRDs and nothing else:
+# Grants get/list/watch on the Trivy Operator vulnerability and SBOM report CRDs and
+# nothing else:
 # no Secrets, no Pods, no other resources.
 #
 #   kubectl apply -f vulnfleet-reader.yaml
@@ -32,7 +33,11 @@ metadata:
     app.kubernetes.io/part-of: vulnfleet
 rules:
   - apiGroups: ['aquasecurity.github.io']
-    resources: ['vulnerabilityreports', 'clustervulnerabilityreports']
+    resources:
+      - vulnerabilityreports
+      - clustervulnerabilityreports
+      - sbomreports
+      - clustersbomreports
     verbs: ['get', 'list', 'watch']
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -1,5 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makePng } from '../helpers/images.js';
+import { binaryBody, pdfText } from '../helpers/pdf-text.js';
 import {
   adminEmailSettingsSchema,
   emailStatusSchema,
@@ -70,6 +72,60 @@ describe('email', () => {
     await smtp.stop();
     await kube.stop();
     await database.drop();
+  });
+
+  describe('findings report as PDF', () => {
+    const pdf = (query: string, headers: Record<string, string> = {}) =>
+      request(testApp.server)
+        .get(`/api/v1/findings/report.pdf${query}`)
+        .set(headers)
+        .buffer(true)
+        .parse(binaryBody);
+
+    it('downloads the same report as the email, without SMTP, and audits it', async () => {
+      const response = await pdf(
+        `?clusterId=${alpha}&namespace=payments&severity=CRITICAL,HIGH`,
+      ).expect(200);
+      expect(response.headers['content-type']).toBe('application/pdf');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(response.headers['content-disposition']).toMatch(
+        /^attachment; filename="vulnfleet-findings-payments-\d{4}-\d{2}-\d{2}\.pdf"$/,
+      );
+      const body = response.body as Buffer;
+      expect(body.subarray(0, 5).toString()).toBe('%PDF-');
+      const text = pdfText(body);
+      expect(text).toContain('VULNERABILITY REPORT');
+      expect(text).toContain('payments');
+      expect(text).toContain('Severity');
+      expect(text).toContain('Critical, High');
+      expect(text).toContain('Most affected images');
+      // The namespace is the project: no cluster name and no link at the end.
+      expect(text).not.toMatch(/\balpha\b/);
+      expect(text).not.toContain('https://');
+      expect(text).not.toContain('Medium');
+      const audit = await collector.prisma.auditEvent.findFirst({
+        where: { action: 'report.downloaded' },
+        orderBy: { occurredAt: 'desc' },
+      });
+      expect(audit?.details).toMatchObject({
+        format: 'pdf',
+        cluster: 'alpha',
+        namespace: 'payments',
+      });
+    });
+
+    it('needs a cluster and a namespace, and only covers what the caller can see', async () => {
+      await pdf(`?clusterId=${alpha}`).expect(400);
+      await pdf('?namespace=payments').expect(400);
+      await pdf(`?clusterId=${alpha}&namespace=payments`, {
+        'X-Vulnfleet-Dev-Grants': `${alpha}/shop`,
+      }).expect(404);
+      await pdf('?clusterId=00000000-0000-4000-8000-000000000000&namespace=payments').expect(404);
+      const shop = await pdf(`?clusterId=${alpha}&namespace=shop`, {
+        'X-Vulnfleet-Dev-Grants': `${alpha}/shop`,
+      }).expect(200);
+      expect(pdfText(shop.body as Buffer)).not.toContain('payments');
+    });
   });
 
   describe('settings', () => {
@@ -213,6 +269,12 @@ describe('email', () => {
           )
         ).body,
       ).total;
+      // The Branding logo goes inline in the message.
+      await request(testApp.server)
+        .put('/api/v1/admin/branding/assets/logo-light')
+        .set({ ...CSRF, 'Content-Type': 'image/png' })
+        .send(makePng(120, 40, [37, 99, 235]))
+        .expect(200);
       const result = findingsReportResultSchema.parse(
         (
           await sendReport({
@@ -227,16 +289,21 @@ describe('email', () => {
       expect(result.rows).toBe(expected);
       const mail = smtp.messages.at(-1);
       expect(mail?.to.map((to) => to.toLowerCase())).toEqual(['team@sub.example.com']);
-      expect(mail?.raw).toContain('alpha/payments');
+      expect(mail?.raw).toMatch(/Subject: Vulnerability report: payments \(\d{4}-\d{2}-\d{2}\)/);
       expect(mail?.raw).toContain('Please patch this week.');
-      expect(mail?.raw).toContain('https://vulnfleet.example.com/findings?clusterId=');
       expect(mail?.raw).toContain('text/csv');
+      expect(mail?.raw).toMatch(/Content-ID: <report-logo@vulnfleet>/i);
+      expect(mail?.raw).toContain('image/png');
       // HTML body with the table of the most severe findings, and a plain-text alternative.
       expect(mail?.raw).toContain('multipart/alternative');
       expect(mail?.raw).toContain('text/html');
-      expect(mail?.raw).toContain('Open the full report in Vulnfleet');
+      expect(mail?.raw).toContain('VULNERABILITY REPORT');
       expect(mail?.raw).toContain('CVE-2099-0001');
-      expect(mail?.raw).toMatch(/filename="?vulnfleet-findings-alpha-payments-/);
+      expect(mail?.raw).toMatch(/filename="?vulnfleet-findings-payments-/);
+      await request(testApp.server)
+        .delete('/api/v1/admin/branding/assets/logo-light')
+        .set(CSRF)
+        .expect(200);
       const audit = JSON.stringify(
         (await get('/api/v1/admin/audit-events?action=report.emailed').expect(200)).body,
       );

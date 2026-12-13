@@ -13,7 +13,11 @@ import {
   Th,
   theadClass,
 } from '@/components/dashboard/table';
-import { EmailReportButton, EmailReportForm } from '@/features/dashboard/email-report';
+import {
+  EmailReportButton,
+  EmailReportForm,
+  PdfReportLink,
+} from '@/features/dashboard/email-report';
 import { FilterBar } from '@/features/dashboard/filter-bar';
 import { ImageContext, VulnerabilityFilterChip } from '@/features/dashboard/finding-context';
 import { useFindings, useImage } from '@/features/dashboard/queries';
@@ -71,6 +75,7 @@ export function FindingsPage() {
               setEmailing((value) => !value);
             }}
           />
+          <PdfReportLink filters={reportFilters} />
           <a
             className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm"
             href={exportHref}

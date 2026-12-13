@@ -64,3 +64,16 @@ credentials must be handled like the other secrets.
   reports and notifications would need a queue and remain future work.
 - Recipients do not need an account, so the allowed domains are the admin's control over
   where data may go.
+
+## Update (0.7.0)
+
+The same report can be downloaded as a PDF from the Findings page, without email
+([ADR 0022](0022-pdf-reports.md)). Both read the findings through one code path, so the
+scope check, the filters, and the content stay the same.
+
+The message was redesigned with the PDF: it is a report about the project (the namespace),
+with the logo configured in Branding attached inline, the totals, findings by severity, the
+most affected images and packages, and the most severe findings. The cluster name, the
+product name, and the link to the Findings page were removed; the subject is
+`Vulnerability report: <namespace> (<date>)` and the CSV is
+`vulnfleet-findings-<namespace>-<date>.csv`.

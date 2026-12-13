@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Tests the Helm chart without a cluster: helm lint, rendering with the CI values,
 // invariants on the rendered manifests (security context, no Secrets, network policies),
-// the bundled PostgreSQL (postgresql.enabled), values that must be refused, and Kubernetes schema validation when kubeconform is on PATH.
+// the bundled PostgreSQL (postgresql.enabled), the SBOM settings, values that must be refused, and Kubernetes schema validation when kubeconform is on PATH.
 //
 // Uses a local `helm` when available, otherwise the pinned alpine/helm image via docker.
 // Never talks to a cluster: no kubeconfig is read.
@@ -372,7 +372,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.6.1@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.7.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');
@@ -570,6 +570,31 @@ function checkPostgresql(manifests: Manifest[]): void {
   pass('postgresql: off by default (no StatefulSet, RBAC, or wait)');
 }
 
+/** SBOM reports (0.7.0, docs/adr/0021): the flag and the SBOM page size reach api and collector. */
+function checkSbom(minimalManifests: Manifest[], fullManifests: Manifest[]): void {
+  const configOf = (manifests: Manifest[]) =>
+    get(
+      manifests.find(
+        (m) => m.kind === 'ConfigMap' && get(m, 'data', 'SYNC_PAGE_SIZE') !== undefined,
+      ),
+      'data',
+    ) as Record<string, string>;
+  assert.equal(configOf(minimalManifests)['SBOM_ENABLED'], 'true');
+  assert.equal(configOf(minimalManifests)['SYNC_SBOM_PAGE_SIZE'], '10');
+  pass('sbom: on by default, with a page of 10 SBOM reports');
+  assert.equal(configOf(fullManifests)['SYNC_SBOM_PAGE_SIZE'], '5');
+  const off = configOf(render('minimal-values.yaml', ['--set', 'config.sbom.enabled=false']));
+  assert.equal(off['SBOM_ENABLED'], 'false');
+  pass('sbom: config.sbom.enabled and config.sync.sbomPageSize reach the ConfigMap');
+  // The reader RBAC of the monitored clusters lives in deploy/cluster-rbac, not in the chart.
+  assert.ok(
+    ![...minimalManifests, ...fullManifests].some((m) =>
+      ['ClusterRole', 'ClusterRoleBinding'].includes(m.kind),
+    ),
+  );
+  pass('sbom: the chart creates no cluster-wide RBAC');
+}
+
 console.log(`Helm chart tests (${localHelm ? 'local helm' : HELM_IMAGE.split('@')[0]})`);
 for (const values of ['minimal-values.yaml', 'full-values.yaml', 'postgresql-values.yaml']) {
   const lint = helm(['lint', '--strict', '@chart', '-f', `@chart/ci/${values}`]);
@@ -583,6 +608,7 @@ checkWorkloads(full, 'full');
 checkNetworkPolicies(full);
 checkMinimal(minimal);
 checkFull(full);
+checkSbom(minimal, full);
 const bundled = render('postgresql-values.yaml');
 checkWorkloads(bundled, 'postgresql', true);
 checkPostgresql(bundled);
@@ -623,6 +649,8 @@ refuses(
   ['--set', 'postgresql.enabled=true', '--set', 'postgresql.uid=0'],
   /uid/,
 );
+refuses('an SBOM page size of 0', ['--set', 'config.sync.sbomPageSize=0'], /sbomPageSize/);
+refuses('an SBOM page size over 100', ['--set', 'config.sync.sbomPageSize=101'], /sbomPageSize/);
 refuses('OIDC without an issuer', ['--set', 'oidc.enabled=true'], /oidc\.issuerUrl is required/);
 refuses(
   'a plain-http OIDC issuer',

@@ -1,0 +1,130 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "SbomReport",
+  "metadata": {
+    "name": "replicaset-frontend-6c8d7f9b4-nginx",
+    "uid": "uid-replicaset-frontend-6c8d7f9b4-nginx",
+    "resourceVersion": "100",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "frontend-6c8d7f9b4",
+      "trivy-operator.container.name": "nginx",
+      "trivy-operator.resource.namespace": "shop"
+    },
+    "namespace": "shop"
+  },
+  "report": {
+    "updateTimestamp": "2099-01-02T10:00:00Z",
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.69.3"
+    },
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "artifact": {
+      "repository": "library/nginx",
+      "tag": "1.27.0",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "summary": {
+      "componentsCount": 4,
+      "dependenciesCount": 2
+    },
+    "components": {
+      "bomFormat": "CycloneDX",
+      "specVersion": "1.5",
+      "serialNumber": "urn:uuid:00000000-0000-4000-8000-608354078587",
+      "version": 1,
+      "metadata": {
+        "timestamp": "2099-01-02T10:00:00Z",
+        "component": {
+          "bom-ref": "root",
+          "type": "container",
+          "name": "library/nginx"
+        }
+      },
+      "components": [
+        {
+          "bom-ref": "os-debian",
+          "type": "operating-system",
+          "name": "debian",
+          "version": "12.6",
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:deb/debian/libsample@2.3.0",
+          "type": "library",
+          "name": "libsample",
+          "version": "2.3.0",
+          "purl": "pkg:deb/debian/libsample@2.3.0",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:deb/debian/tzdata-synthetic@2024a",
+          "type": "library",
+          "name": "tzdata-synthetic",
+          "version": "2024a",
+          "purl": "pkg:deb/debian/tzdata-synthetic@2024a",
+          "licenses": [
+            {
+              "license": {
+                "id": "Public-Domain"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:npm/left-pad-synthetic@0.0.1",
+          "type": "library",
+          "name": "left-pad-synthetic",
+          "version": "0.0.1",
+          "purl": "pkg:npm/left-pad-synthetic@0.0.1",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        }
+      ],
+      "dependencies": [
+        {
+          "ref": "root",
+          "dependsOn": ["os-debian", "pkg:deb/debian/libsample@2.3.0"]
+        }
+      ]
+    }
+  }
+}

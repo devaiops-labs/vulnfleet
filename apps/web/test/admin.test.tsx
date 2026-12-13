@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { ALPHA, adminMe, filterOptionsBody, mockApi } from './mock-api';
@@ -78,32 +78,34 @@ describe('admin navigation', () => {
     mockApi({ '/api/v1/admin/groups': page([]) });
     renderRoute('/system/groups');
     const main = await screen.findByRole('navigation', { name: 'Main' });
-    // One entry in the main menu; the screens are in the System side menu.
-    expect(await within(main).findByRole('link', { name: 'System' })).toBeInTheDocument();
-    expect(within(main).queryByRole('link', { name: 'Groups' })).not.toBeInTheDocument();
-    const side = await screen.findByRole('navigation', { name: 'System' });
-    for (const name of [
-      'Clusters',
-      'Users',
-      'Groups',
-      'Audit',
-      'Branding',
-      'Severity levels',
-      'Suppressions',
-    ]) {
+    // System is a group of the side menu, expanded on its own pages.
+    const group = await within(main).findByRole('button', { name: 'System' });
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    const side = within(main).getByRole('list', { name: 'System' });
+    const settings = within(main).getByRole('list', { name: 'System Settings' });
+    for (const name of ['Clusters', 'Users', 'Groups', 'Audit']) {
       expect(within(side).getByRole('link', { name })).toBeInTheDocument();
+    }
+    for (const name of ['Branding', 'Severity levels', 'Suppressions', 'Single sign on', 'Email']) {
+      expect(within(settings).getByRole('link', { name })).toBeInTheDocument();
     }
     expect(within(side).getByRole('link', { name: 'Groups' })).toHaveAttribute(
       'aria-current',
       'page',
     );
+    // Closes and opens again on click.
+    fireEvent.click(group);
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(within(main).queryByRole('link', { name: 'Groups' })).not.toBeInTheDocument();
+    fireEvent.click(group);
+    expect(within(main).getByRole('link', { name: 'Groups' })).toBeInTheDocument();
   });
 
   it('keeps 0.1 addresses working', async () => {
     mockApi({ '/api/v1/admin/groups': page([]) });
     renderRoute('/admin/groups');
     expect(await screen.findByRole('heading', { name: 'Groups' })).toBeInTheDocument();
-    const side = screen.getByRole('navigation', { name: 'System' });
+    const side = screen.getByRole('list', { name: 'System' });
     expect(within(side).getByRole('link', { name: 'Groups' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -115,7 +117,7 @@ describe('admin navigation', () => {
     renderRoute('/');
     const nav = await screen.findByRole('navigation', { name: 'Main' });
     await screen.findByTestId('current-user');
-    expect(within(nav).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: 'System' })).not.toBeInTheDocument();
   });
 
   it('refuses the System area to other users', async () => {
@@ -124,7 +126,7 @@ describe('admin navigation', () => {
     expect(
       await screen.findByText('Only platform admins can open the System area.'),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'System' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'System' })).not.toBeInTheDocument();
   });
 });
 

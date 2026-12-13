@@ -1,10 +1,10 @@
-import { Mail } from 'lucide-react';
+import { FileText, Mail } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FormError, Input } from '@/components/ui/input';
 import { useEmailStatus, useSendFindingsReport } from '@/features/settings/queries';
-import { ApiError, errorMessage } from '@/lib/api';
+import { ApiError, errorMessage, toQueryString } from '@/lib/api';
 import { formatNumber } from '@/lib/format';
 import { useFilterOptions } from './queries';
 import type { ListParams } from './use-list-params';
@@ -50,6 +50,45 @@ export function EmailReportButton({
       <Mail aria-hidden />
       Email report
     </Button>
+  );
+}
+
+const linkClass = 'inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm';
+
+/**
+ * "Export PDF" on the Findings page (docs/adr/0022): the report that is emailed, as a PDF
+ * download. Like the email, it needs a cluster and a namespace; it does not need email.
+ */
+export function PdfReportLink({ filters }: { filters: ReportFilters }) {
+  const { params } = filters;
+  const ready = Boolean(params.clusterId) && Boolean(params.namespace);
+  if (!ready) {
+    return (
+      <span
+        role="link"
+        aria-disabled="true"
+        title="Select a cluster and a namespace to export this report as PDF"
+        className={`${linkClass} cursor-not-allowed text-muted-foreground opacity-60`}
+      >
+        <FileText className="size-4" aria-hidden />
+        Export PDF
+      </span>
+    );
+  }
+  const href = `/api/v1/findings/report.pdf${toQueryString({
+    clusterId: params.clusterId,
+    namespace: params.namespace,
+    severity: params.severity,
+    fixable: params.fixable,
+    q: params.q,
+    vulnerabilityId: filters.vulnerabilityId,
+    imageId: filters.imageId,
+  })}`;
+  return (
+    <a className={linkClass} href={href} title="The report that is emailed, as a PDF">
+      <FileText className="size-4" aria-hidden />
+      Export PDF
+    </a>
   );
 }
 

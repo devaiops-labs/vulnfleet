@@ -146,7 +146,7 @@ const LABEL_CONTAINER = 'trivy-operator.container.name';
 const MAX_TITLE = 1_024;
 const MAX_DESCRIPTION = 32_768;
 
-function clip(value: string | null | undefined, max: number): string | null {
+export function clip(value: string | null | undefined, max: number): string | null {
   if (value === null || value === undefined) return null;
   const trimmed = value.trim();
   if (trimmed.length === 0) return null;
@@ -165,7 +165,7 @@ export function safeLink(value: string | null | undefined): string | null {
 }
 
 /** Keeps a package URL only when it looks like one (the "pkg:" scheme). */
-function purl(value: string | null | undefined): string | null {
+export function purl(value: string | null | undefined): string | null {
   const text = clip(value, 2_048);
   return text !== null && /^pkg:[a-z0-9.+-]+\//i.test(text) ? text : null;
 }

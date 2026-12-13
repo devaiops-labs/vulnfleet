@@ -57,6 +57,29 @@ export const routes: RouteObject[] = [
         lazy: async () => ({ Component: (await import('@/routes/images-page')).ImagesPage }),
       },
       {
+        path: 'images/:id',
+        lazy: async () => ({ Component: (await import('@/routes/image-page')).ImagePage }),
+      },
+      // SBOM area (docs/adr/0021).
+      {
+        path: 'sbom',
+        lazy: async () => ({
+          Component: (await import('@/routes/sbom-overview-page')).SbomOverviewPage,
+        }),
+      },
+      {
+        path: 'sbom/components',
+        lazy: async () => ({
+          Component: (await import('@/routes/sbom-components-page')).SbomComponentsPage,
+        }),
+      },
+      {
+        path: 'sbom/images',
+        lazy: async () => ({
+          Component: (await import('@/routes/sbom-images-page')).SbomImagesPage,
+        }),
+      },
+      {
         path: 'system',
         element: <SystemLayout />,
         children: [

@@ -50,3 +50,9 @@ ClusterRole does not have (CLAUDE.md: no extra permissions without approval).
   Deployment with the shorter name, would be grouped with it. Real pod-template-hashes are
   always added by Kubernetes, so this needs an unusual naming scheme.
 - No new permission in monitored clusters.
+
+## Update (0.7.0)
+
+SBOM reports ([ADR 0021](0021-sbom-reports.md)) follow the same rule: the newest SBOM
+report per workload and container is current, older revisions are kept as superseded and
+left out of the SBOM area.

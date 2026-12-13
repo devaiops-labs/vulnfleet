@@ -15,7 +15,8 @@ import { ClusterApiError, toClusterApiError } from './errors.js';
 
 export const TRIVY_GROUP = 'aquasecurity.github.io';
 export const TRIVY_VERSION = 'v1alpha1';
-export type TrivyResource = 'vulnerabilityreports' | 'clustervulnerabilityreports';
+export type TrivyResource =
+  'vulnerabilityreports' | 'clustervulnerabilityreports' | 'sbomreports' | 'clustersbomreports';
 
 export interface ClusterConnection {
   apiUrl: string;

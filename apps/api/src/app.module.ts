@@ -13,6 +13,7 @@ import { GroupsModule } from './groups/groups.module.js';
 import { HealthModule } from './health/health.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { SbomModule } from './sbom/sbom.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SsoModule } from './sso/sso.module.js';
 
@@ -31,6 +32,7 @@ import { SsoModule } from './sso/sso.module.js';
     MetricsModule.forRoot('api'),
     ClustersModule,
     DashboardModule,
+    SbomModule,
     GroupsModule,
     BrandingModule,
     SettingsModule,

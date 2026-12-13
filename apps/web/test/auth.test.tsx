@@ -119,21 +119,21 @@ describe('sign-in', () => {
 });
 
 describe('signed-in shell', () => {
-  it('shows the user, the sign-out button and the System link', async () => {
+  it('shows the user, the sign-out button and the System menu', async () => {
     mockApi(dashboard);
     renderRoute('/');
     expect(await screen.findByTestId('current-user')).toHaveTextContent('Ada Admin');
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: 'System' })).toBeInTheDocument();
+    expect(await within(nav).findByRole('button', { name: 'System' })).toBeInTheDocument();
   });
 
-  it('hides the System link from non-admins', async () => {
+  it('hides the System menu from non-admins', async () => {
     mockApi({ ...dashboard, '/api/v1/auth/me': { ...adminMe, isPlatformAdmin: false } });
     renderRoute('/');
     expect(await screen.findByTestId('current-user')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).queryByRole('link', { name: 'System' })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('button', { name: 'System' })).not.toBeInTheDocument();
   });
 });
 

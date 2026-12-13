@@ -56,7 +56,7 @@ e2e/          # Playwright end-to-end tests
 docker-compose.yml
 ```
 
-Organize the backend by domain: `clusters`, `sync`, `reports`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`, `email`. Controllers never access Prisma directly.
+Organize the backend by domain: `clusters`, `sync`, `reports`, `sbom`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`, `email`. Controllers never access Prisma directly.
 
 ## Commands
 
@@ -99,6 +99,7 @@ CRDs, group `aquasecurity.github.io`, version `v1alpha1`:
 
 - `vulnerabilityreports` (namespaced)
 - `clustervulnerabilityreports` (cluster-scoped; treat a missing CRD or an empty list as normal)
+- `sbomreports` and `clustersbomreports` (CycloneDX in `report.components`; `docs/adr/0021`), listed in a separate stage after the vulnerability reports, with `SYNC_SBOM_PAGE_SIZE` (10 by default). 403 or 404 makes SBOM "unavailable" for the cluster; any other error keeps the previous SBOMs. The SBOM stage never changes the sync status. `SBOM_ENABLED=false` turns it off.
 
 Useful labels: `trivy-operator.resource.kind`, `trivy-operator.resource.name`, `trivy-operator.resource.namespace`, `trivy-operator.container.name`.
 
@@ -118,6 +119,7 @@ Rules:
 - Retention (configurable): daily count snapshots 400 days, daily CVE sets 90 days, sync runs 30 days, audit records 1 year.
 - Severities are `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`. Any other value is stored as `UNKNOWN` and logged; it does not invalidate the report.
 - Report names change on every rollout (new ReplicaSet) and when the operator's report TTL recreates them. Never build history on report identity; history is per cluster, namespace, and image.
+- SBOM components are stored once per image (`image_sboms`, keyed by digest, or by reference without one) and replaced only when the BOM content changes (its hash leaves out the serial number and timestamp). `sbom_reports` follow the same superseded and excluded rules as vulnerability reports. Unused image SBOMs are deleted under an exclusive advisory lock; writers hold it shared.
 - `resource.kind` may be `ReplicaSet` instead of `Deployment`. Display what the report says. Do not request extra permissions to resolve owners without approval.
 
 ## Cluster credentials
@@ -174,7 +176,14 @@ Both:
 - SMTP settings live in the `email_settings` table, edited in System > Settings > Email (`docs/adr/0019`). The password is encrypted like cluster tokens (AES-256-GCM, `TOKEN_ENCRYPTION_KEYS`, bound to the row), write-only, and only reused for the same host and user name.
 - STARTTLS is required when chosen, never opportunistic; certificates are always verified; no credentials without TLS; link-local and metadata hosts are refused. Messages never read local files or URLs.
 - Reports go through `AccessScope` like the CSV export (out of scope: 404), need a cluster and a namespace, go to one recipient within the allowed domains, are capped (`EMAIL_REPORT_MAX_ROWS`, `EMAIL_REPORT_MAX_BYTES`, `EMAIL_REPORTS_PER_HOUR`), and every attempt is audited. Only the api sends email; the collector never does.
-- The report body is built in `apps/api/src/email/findings-report-template.ts`: inline styles only, every value escaped, links only to `PUBLIC_URL`, no remote images, top `REPORT_TABLE_MAX_ROWS` (50) by severity, always with a plain-text alternative.
+- The report body is built in `apps/api/src/email/findings-report-template.ts` with the layout of the PDF (the namespace is the project; no cluster name, no product name, no link to the Findings page): inline styles only, every value escaped, links only to `PUBLIC_URL` (vulnerability ids), no remote images (the Branding logo is attached inline as `cid:report-logo@vulnfleet`, else the built-in mark in HTML), top `REPORT_TABLE_MAX_ROWS` (50) by severity, the most affected images and packages (`TopCounter`, over all findings), always with a plain-text alternative. Subject `Vulnerability report: <namespace> (<date>)`.
+
+## PDF reports
+
+- PDFs are built by the api with PDFKit (`apps/api/src/common/pdf.ts`, `docs/adr/0022`), in memory, with the standard PDF fonts only: no font files, no headless browser, no temporary files. Every string goes through `pdfText()` (Latin-1). No links in PDFs.
+- Both PDFs are reports about the project, the namespace (cluster and namespace required): no cluster name, no product name, no contents page. Shared layout in `pdf.ts`: `coverPage()` (Branding logo, kicker, namespace as title, facts in two columns), `chapter()` (numbered, new page, bookmark), and `renderPdf` `running` (logo, title, and namespace on every page after the cover; page numbers in the footer). The logo comes from `BrandingService.pdfLogo()` (light logo, else dark; PNG/JPEG only, else the built-in mark drawn as vectors).
+- The findings PDF (`findings-report-pdf.ts`) reuses `FindingsReportService.collect()` with the email report: same scope check (404), same content, no email needed, bounded by `EXPORT_MAX_ROWS`. The SBOM PDF (`SbomService.reportPdf()`, `sbom-report-pdf.ts`) is the complete SBOM of the namespace: every image, workload (`SbomRepository.workloads()`), license, and component, read with `exportComponents()`; scope check 404, `EXPORT_MAX_ROWS` 422.
+- Every download is audited as `report.downloaded` before the response ends. Tests read the text back with `test/helpers/pdf-text.ts`.
 
 ## Authorization
 
@@ -208,13 +217,15 @@ Rules (mandatory):
 
 Screens:
 
-- Overview: total exposure with its 7- and 30-day change, totals by severity, vulnerabilities with an available fix, trend, ranking of clusters, namespaces, and images, and sync status. Changes come from the daily snapshots and are only shown when the history covers them.
+- Overview > Vulnerabilities (title "Vulnerabilities", the Branding tagline below it, no counting note): total exposure with its 7- and 30-day change, totals by severity, vulnerabilities with an available fix, trend, ranking of clusters, namespaces, and images, and sync status. Changes come from the daily snapshots and are only shown when the history covers them.
 - Cluster, namespace, workload/image
 - CVE search: where it appears
 - Vulnerability list with filters (severity, fix available, package, image) and CSV export
-- Findings of one namespace of one cluster (both required) emailed as a report in the message body (HTML table of the 50 most severe, plain-text alternative, full CSV attached), when email is configured (`docs/adr/0019`)
+- Findings of one namespace of one cluster (both required) emailed as a vulnerability report in the message body (layout of the PDF, Branding logo inline, the 50 most severe, plain-text alternative, full CSV attached), when email is configured (`docs/adr/0019`), or downloaded as a PDF vulnerability report (`GET /findings/report.pdf`, `docs/adr/0022`), without email
+- SBOM overview: counters, license coverage, components by type (one bar in parts, fixed color per CycloneDX type from `SBOM_TYPE_ORDER` and `--series-*`), ecosystem and license bars, most used components, largest images, and Export PDF of the complete namespace SBOM (`GET /sbom/report.pdf`), enabled only with a cluster and a namespace selected
 - Vulnerabilities and Images pages show counters for the filters in use (`/vulnerabilities/totals`, `/images/totals`), never computed from one page
-- System (platform admins only; one main-menu entry with a side menu): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions with Vulnerabilities and Namespaces tabs, Single sign on, Email). Routes live under `/system`; `/admin/...` redirects there.
+- Navigation is a side menu (`components/sidebar.tsx`, `NAV_GROUPS`; `docs/adr/0021`): Overview (one overview per report type: Vulnerabilities `/`, SBOM `/sbom`), then one expandable group per report type, Vulnerabilities (Findings, Vulnerabilities, Images) and SBOM (Components, Images), then System. A new report type (Config, Audit...) adds its overview to the Overview group and a group of its own, never a top-bar item. Groups are buttons with `aria-expanded`; the group of the current page starts expanded. The arrow at the bottom collapses it to icons (`localStorage` `vulnfleet.sideMenu`); a group icon expands it again. Below `lg` the menu is a drawer. The SBOM group and Overview > SBOM are hidden when `/api/v1/sbom/status` says SBOM is disabled. The image page (`/images/:id`) has Vulnerabilities and SBOM tabs (`?tab=sbom`); a component's "CVE?" column links to the findings of that package in that image. Clusters without SBOM access show "SBOM unavailable".
+- System (platform admins only; a group of the side menu, no menu of its own): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions with Vulnerabilities and Namespaces tabs, Single sign on, Email). Routes live under `/system`; `/admin/...` redirects there.
 
 Rules:
 

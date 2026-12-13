@@ -1,5 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { ConnectionTestCheck } from '@vulnfleet/shared';
+import { ENV } from '../config/config.module.js';
+import type { Env } from '../config/env.js';
 import type { ClusterClient, TrivyResource } from '../k8s/cluster-client.js';
 import { toClusterApiError } from '../k8s/errors.js';
 import { ClusterClientFactory } from './cluster-client.factory.js';
@@ -17,6 +19,7 @@ export class ConnectionTestService {
   constructor(
     @Inject(SyncRepository) private readonly repository: SyncRepository,
     @Inject(ClusterClientFactory) private readonly clients: ClusterClientFactory,
+    @Inject(ENV) private readonly env: Env,
   ) {}
 
   async run(testId: string, clusterId: string): Promise<void> {
@@ -35,6 +38,11 @@ export class ConnectionTestService {
       if (client) {
         checks.push(await this.check(client, 'vulnerabilityreports', false));
         checks.push(await this.check(client, 'clustervulnerabilityreports', true));
+        if (this.env.SBOM_ENABLED) {
+          // Optional: without them only the SBOM area is unavailable (docs/adr/0021).
+          checks.push(await this.check(client, 'sbomreports', true));
+          checks.push(await this.check(client, 'clustersbomreports', true));
+        }
       }
     } finally {
       await client?.close();
@@ -66,6 +74,13 @@ export class ConnectionTestService {
           name: `list ${resource}`,
           ok: true,
           message: 'Resource not installed in this cluster (optional)',
+        };
+      }
+      if (optional && clusterError.status === 403 && resource.includes('sbom')) {
+        return {
+          name: `list ${resource}`,
+          ok: true,
+          message: 'Forbidden: SBOM reports will be unavailable (apply the current RBAC)',
         };
       }
       return { name: `list ${resource}`, ok: false, message: clusterError.message };

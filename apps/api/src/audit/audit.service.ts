@@ -11,6 +11,8 @@ export type AuditAction =
   | 'cluster.sync_requested'
   | 'cluster.connection_test_requested'
   | 'findings.exported'
+  | 'sbom.exported'
+  | 'sbom.downloaded'
   | 'user.login'
   | 'user.login_failed'
   | 'user.logout'
@@ -40,6 +42,7 @@ export type AuditAction =
   | 'email_settings.deleted'
   | 'email_settings.tested'
   | 'report.emailed'
+  | 'report.downloaded'
   | 'sso.imported'
   | 'sso.updated'
   | 'sso.deleted';

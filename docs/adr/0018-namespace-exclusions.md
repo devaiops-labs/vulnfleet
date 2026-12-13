@@ -42,3 +42,8 @@ DISTINCT`, so a fleet-wide entry cannot be repeated. Deleting a cluster deletes 
 - An excluded namespace disappears from the filter options; the exclusion form suggests the
   namespaces that still have reports and accepts any name, even one without reports yet.
 - Narrower scopes (an image, a package, a workload) remain future work.
+
+## Update (0.7.0)
+
+Excluded namespaces also hide their SBOM reports ([ADR 0021](0021-sbom-reports.md)); the
+SBOM of an image stays visible while a workload outside the excluded namespaces uses it.

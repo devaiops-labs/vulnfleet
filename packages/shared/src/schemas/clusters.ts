@@ -56,6 +56,14 @@ export const updateClusterTokenSchema = z.strictObject({ token: clusterTokenSche
 
 export const syncStatusSchema = z.enum(['RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED']);
 
+/**
+ * SBOM listing of a cluster (docs/adr/0021): AVAILABLE when the last SBOM stage listed
+ * everything, UNAVAILABLE on HTTP 403 (RBAC) or 404 (CRD), FAILED on other errors (the
+ * previous SBOMs are kept). Null until the first sync with SBOM enabled.
+ */
+export const sbomStatusSchema = z.enum(['AVAILABLE', 'UNAVAILABLE', 'FAILED']);
+export type SbomStatus = z.infer<typeof sbomStatusSchema>;
+
 export const clusterSchema = z.object({
   id: z.uuid(),
   name: clusterNameSchema,
@@ -76,6 +84,10 @@ export const clusterSchema = z.object({
   lastSyncDurationMs: z.number().int().nullable(),
   reportCount: z.number().int(),
   findingCount: z.number().int(),
+  sbomStatus: sbomStatusSchema.nullable().default(null),
+  sbomError: z.string().nullable().default(null),
+  sbomSyncedAt: z.iso.datetime().nullable().default(null),
+  sbomReportCount: z.number().int().default(0),
   /** True when the last successful sync is older than 3 sync intervals (or never happened). */
   stale: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -111,6 +123,12 @@ export const syncRunSchema = z.object({
   reportsDeleted: z.number().int(),
   findingsWritten: z.number().int(),
   errorMessage: z.string().nullable(),
+  /** SBOM stage; its failure never changes status (docs/adr/0021). */
+  sbomStatus: sbomStatusSchema.nullable().default(null),
+  sbomReportsSeen: z.number().int().default(0),
+  sbomReportsWritten: z.number().int().default(0),
+  sbomReportsDeleted: z.number().int().default(0),
+  sbomError: z.string().nullable().default(null),
 });
 
 export const syncRunListQuerySchema = listQuerySchema(['startedAt'], '-startedAt');

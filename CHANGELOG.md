@@ -7,6 +7,105 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+SBOM reports from the Trivy Operator: which components, versions, and licenses run in each
+image, across clusters, next to the vulnerabilities. PDF reports, and a side menu that
+groups each report type.
+
+### Added
+
+- **SBOM area** ([ADR 0021](docs/adr/0021-sbom-reports.md)), shown when the feature is on:
+  **Overview > SBOM** and the **SBOM** group of the side menu open:
+  - **Overview**: counters (images with an SBOM, workloads, clusters, components, unique
+    components, licenses, license coverage), components by type (one bar in parts, a fixed
+    color per type), by ecosystem and by license, the most used components, and the largest
+    images, for all clusters or one cluster and namespace, with **Export PDF**;
+  - **Components**: one row per component, version, and image, with search, filters
+    (cluster, namespace, type, license, with vulnerabilities), sorting, and **Export CSV**. The "CVE?" column links to the Findings of that image and package;
+  - **Images**: one row per SBOM (components, workloads, clusters, scanner, scan date) with
+    the **CycloneDX** download (`.cdx.json`).
+- **Image page** (`/images/:id`) with the tabs **Vulnerabilities** and **SBOM**; the Images
+  page links to it.
+- Collector: reads `sbomreports` and `clustersbomreports` (`aquasecurity.github.io`) after
+  the vulnerability reports, with its own page size (`SYNC_SBOM_PAGE_SIZE`, 10). Components
+  are stored once per image digest; an unchanged SBOM is not rewritten. The latest report per
+  workload, namespace exclusions, the sweep, and the access scopes apply as for
+  vulnerabilities.
+- SBOM status per cluster (`AVAILABLE`, `UNAVAILABLE`, `FAILED`) and per sync run (reports
+  seen, written, deleted, error). The SBOM area shows which clusters have no SBOM and why
+  (RBAC not re-applied, SBOM generation off, old operator).
+- API: `/api/v1/sbom/status`, `overview`, `components`, `components/export.csv`, `images`,
+  `images/:id`, and `images/:id/cyclonedx.json`, all within the caller's access scope.
+  Exports and downloads are audited (`sbom.exported`, `sbom.downloaded`).
+- Test connection checks the SBOM resources (a 403 there is a warning, not a failure).
+- Metric `vulnfleet_sbom_syncs_total{cluster,status}`.
+- **PDF reports** ([ADR 0022](docs/adr/0022-pdf-reports.md)), once a cluster and a namespace
+  are selected. Each is a report about the project, the namespace: a cover with the **logo
+  configured in Branding** (PNG or JPEG; otherwise the built-in mark), the namespace as the
+  title, and the document facts; numbered chapters with bookmarks; the logo, the title, and
+  the namespace on every page. The cluster and the product name are not printed.
+  - **Findings > Export PDF**: the vulnerability report (executive summary with the totals,
+    findings by severity, the most affected images and packages; the 50 most severe
+    findings; how the report is counted). Email does not need to be configured.
+    `GET /api/v1/findings/report.pdf`;
+  - **SBOM overview > Export PDF**: the complete SBOM of the namespace (executive summary,
+    licenses, images and workloads, every component of every image with its version, package
+    URL, licenses, and known CVEs, and how the report is computed).
+    `GET /api/v1/sbom/report.pdf`;
+  - built by the api with PDFKit and the standard PDF fonts, within the caller's access
+    scope, audited as `report.downloaded`. The audit log filter has **Reports (email and
+    PDF)** and **SBOM exports and downloads**.
+- The side menu collapses to icons with the arrow at its bottom; the choice is kept in the
+  browser.
+- Configuration: `SBOM_ENABLED` (default `true`) and `SYNC_SBOM_PAGE_SIZE` (1 to 100,
+  default 10). Helm: `config.sbom.enabled` and `config.sync.sbomPageSize`, validated by
+  `values.schema.json` and checked by `pnpm test:helm`.
+
+### Changed
+
+- **The menu is on the side**, always visible from 1024 px wide and a drawer behind a menu
+  button below: **Overview** (Vulnerabilities, SBOM), **Vulnerabilities** (Findings,
+  Vulnerabilities, Images), **SBOM** (Components, Images), and **System** (platform admins:
+  Clusters, Users, Groups, Audit, and Settings).
+  Each group expands in place when clicked, and the group of the current page starts
+  expanded. The System screens no longer have a menu of their own. Addresses do not change.
+- RBAC for monitored clusters (`deploy/cluster-rbac/vulnfleet-reader.yaml` and the setup
+  script in Clusters > Add): the `vulnfleet-reader` ClusterRole also gets `get` and `list` on
+  `sbomreports` and `clustersbomreports`. Still read-only, no Secrets.
+- A failure while reading SBOM reports never fails the sync: vulnerabilities are stored and
+  the cluster stays `OK`.
+- `SECURITY.md`: the supported version is 0.7.x.
+- New runtime dependency of the api: `pdfkit` (MIT) and its dependencies, all MIT.
+- The SBOM CSV export and CycloneDX download are audited before the response ends.
+- **Overview > Vulnerabilities** is titled **Vulnerabilities** (was "Fleet overview") and
+  shows the tagline configured in **System > Settings > Branding** under the title (the
+  default tagline when none is set, nothing when it is saved empty). The line "Counting ...
+  vulnerabilities, without ... excluded namespaces. Change" is gone; the counted severities
+  and exclusions are still in **System > Settings**.
+- **The emailed findings report has the layout of the PDF**: the Branding logo (attached
+  inline), "Vulnerability report" and the namespace as the title, the totals, findings by
+  severity, the most affected images and packages, the note, and the most severe findings.
+  Subject `Vulnerability report: <namespace> (<date>)`; the CSV is
+  `vulnfleet-findings-<namespace>-<date>.csv`. The cluster name, the product name, and the
+  "Open the full report" button were removed.
+- The overview keeps the severity ledger below the total exposure until 1536 px wide, so it
+  fits next to the side menu.
+- README: new demo and screenshots (side menu, SBOM, PDF reports).
+
+### Upgrade notes
+
+- New database migration (`20261210120000_v0_7_sbom_reports`), applied by the migration Job
+  as usual. It only adds tables and columns.
+- **Re-apply the reader RBAC in every monitored cluster** to see their SBOMs
+  (`kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml`, or the script in Clusters >
+  Add). Until then those clusters show "SBOM unavailable" and vulnerabilities keep working.
+- The Trivy Operator generates SBOM reports by default (`sbomGenerationEnabled`); if it is
+  off, the SBOM area stays empty for that cluster.
+- The first sync after the upgrade reads every SBOM report and takes longer; later syncs only
+  rewrite what changed.
+- To keep 0.6 behaviour, set `config.sbom.enabled: false` (or `SBOM_ENABLED=false`).
+
 ## [0.6.1] - 2026-12-09
 
 ### Fixed
@@ -436,7 +535,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.4.0...v0.5.0

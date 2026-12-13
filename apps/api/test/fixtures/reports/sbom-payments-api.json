@@ -1,0 +1,206 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "SbomReport",
+  "metadata": {
+    "name": "replicaset-payments-api-7d9f8b6c5-api",
+    "uid": "uid-replicaset-payments-api-7d9f8b6c5-api",
+    "resourceVersion": "100",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "payments-api-7d9f8b6c5",
+      "trivy-operator.container.name": "api",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "updateTimestamp": "2099-01-02T10:00:00Z",
+    "scanner": {
+      "name": "Trivy",
+      "vendor": "Aqua Security",
+      "version": "0.69.3"
+    },
+    "registry": {
+      "server": "registry.example.com"
+    },
+    "artifact": {
+      "repository": "acme/payments-api",
+      "tag": "1.4.2",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "summary": {
+      "componentsCount": 9,
+      "dependenciesCount": 2
+    },
+    "components": {
+      "bomFormat": "CycloneDX",
+      "specVersion": "1.5",
+      "serialNumber": "urn:uuid:00000000-0000-4000-8000-527058933422",
+      "version": 1,
+      "metadata": {
+        "timestamp": "2099-01-02T10:00:00Z",
+        "component": {
+          "bom-ref": "root",
+          "type": "container",
+          "name": "acme/payments-api"
+        }
+      },
+      "components": [
+        {
+          "bom-ref": "os-alpine",
+          "type": "operating-system",
+          "name": "alpine",
+          "version": "3.20.1",
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:apk/alpine/libexample@1.0.0",
+          "type": "library",
+          "name": "libexample",
+          "version": "1.0.0",
+          "purl": "pkg:apk/alpine/libexample@1.0.0",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:apk/alpine/libsample@2.3.0",
+          "type": "library",
+          "name": "libsample",
+          "version": "2.3.0",
+          "purl": "pkg:apk/alpine/libsample@2.3.0",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:apk/alpine/openssl-synthetic@3.0.1",
+          "type": "library",
+          "name": "openssl-synthetic",
+          "version": "3.0.1",
+          "purl": "pkg:apk/alpine/openssl-synthetic@3.0.1",
+          "licenses": [
+            {
+              "license": {
+                "name": "OpenSSL License"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:maven/org.example/jackson-core@2.17.0",
+          "type": "library",
+          "name": "jackson-core",
+          "version": "2.17.0",
+          "group": "org.example",
+          "purl": "pkg:maven/org.example/jackson-core@2.17.0",
+          "licenses": [
+            {
+              "expression": "Apache-2.0 OR MIT"
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:npm/%40acme/utils@1.0.0",
+          "type": "library",
+          "name": "utils",
+          "version": "1.0.0",
+          "group": "@acme",
+          "purl": "pkg:npm/%40acme/utils@1.0.0",
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "payments-api@1.4.2",
+          "type": "application",
+          "name": "payments-api",
+          "version": "1.4.2",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "bom-ref": "pkg:apk/alpine/libexample@1.0.0",
+          "type": "library",
+          "name": "libexample",
+          "version": "1.0.0",
+          "purl": "pkg:apk/alpine/libexample@1.0.0",
+          "licenses": [
+            {
+              "license": {
+                "id": "MIT"
+              }
+            }
+          ],
+          "properties": [
+            {
+              "name": "aquasecurity:trivy:PkgType",
+              "value": "synthetic"
+            }
+          ]
+        },
+        {
+          "type": "library",
+          "version": "9.9.9"
+        }
+      ],
+      "dependencies": [
+        {
+          "ref": "root",
+          "dependsOn": ["os-alpine", "pkg:apk/alpine/libexample@1.0.0"]
+        }
+      ]
+    }
+  }
+}

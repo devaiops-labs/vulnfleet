@@ -5,11 +5,13 @@ import { ClusterLockService } from './cluster-lock.service.js';
 import { ClusterSyncService } from './cluster-sync.service.js';
 import { ConnectionTestService } from './connection-test.service.js';
 import { SyncSchedulerService } from './sync-scheduler.service.js';
+import { SbomSyncRepository } from './sbom-sync.repository.js';
 import { SyncRepository } from './sync.repository.js';
 
 @Module({
   providers: [
     SyncRepository,
+    SbomSyncRepository,
     PolicyRepository,
     ClusterLockService,
     ClusterClientFactory,

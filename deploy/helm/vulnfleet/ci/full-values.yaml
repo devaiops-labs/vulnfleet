@@ -6,6 +6,10 @@ secrets:
   existingSecret: vulnfleet
 config:
   publicUrl: https://vulnfleet.example.com
+  sbom:
+    enabled: true
+  sync:
+    sbomPageSize: 5
   extraEnv:
     - { name: LOG_FORMAT_HINT, value: json }
 extraCaCertificates:
@@ -15,7 +19,7 @@ oidc:
   issuerUrl: https://sso.example.com/realms/vulnfleet
 api:
   image:
-    tag: 0.6.1
+    tag: 0.7.0
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000001
   autoscaling:
     enabled: true

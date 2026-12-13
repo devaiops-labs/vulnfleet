@@ -9,38 +9,7 @@ import { useFilterOptions, useOverview } from '@/features/dashboard/queries';
 import { TopImages, TopNamespaces } from '@/features/dashboard/rankings';
 import { SeverityTrend } from '@/features/dashboard/severity-trend';
 import { SyncStatus } from '@/features/dashboard/sync-status';
-import { useCurrentUser } from '@/features/auth/queries';
-import { useVulnerabilitySettings } from '@/features/settings/queries';
 import { formatNumber } from '@/lib/format';
-import { SEVERITY_LABEL } from '@/lib/severity';
-
-/** What the numbers include: counted severities, suppressions, and namespace exclusions. */
-function CountingNote() {
-  const settings = useVulnerabilitySettings();
-  const me = useCurrentUser();
-  if (!settings.data) return null;
-  const { severities, activeSuppressions, namespaceExclusions } = settings.data;
-  const labels = severities.map((severity) => SEVERITY_LABEL[severity]);
-  const list =
-    labels.length <= 1
-      ? labels.join('')
-      : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1) ?? ''}`;
-  return (
-    <p className="text-xs text-muted-foreground" data-testid="counting-note">
-      Counting {severities.length === 5 ? 'every severity' : `${list} vulnerabilities`}
-      {activeSuppressions > 0 &&
-        `, without ${formatNumber(activeSuppressions)} suppressed ${activeSuppressions === 1 ? 'vulnerability' : 'vulnerabilities'}`}
-      {namespaceExclusions > 0 &&
-        `${activeSuppressions > 0 ? ' and' : ', without'} ${formatNumber(namespaceExclusions)} excluded ${namespaceExclusions === 1 ? 'namespace' : 'namespaces'}`}
-      .{' '}
-      {me.data?.isPlatformAdmin && (
-        <Link to="/system/settings/severities" className="underline underline-offset-2">
-          Change
-        </Link>
-      )}
-    </p>
-  );
-}
 
 /** A cluster's part of the occurrences in view, as a thin bar and a percentage. */
 function ShareMeter({ part, total }: { part: number; total: number }) {
@@ -118,10 +87,16 @@ export function OverviewPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {clusterId ? `${selected?.displayName ?? 'Cluster'} overview` : 'Fleet overview'}
+            {clusterId
+              ? `Vulnerabilities: ${selected?.displayName ?? 'cluster'}`
+              : 'Vulnerabilities'}
           </h1>
-          {branding.tagline && <p className="text-muted-foreground">{branding.tagline}</p>}
-          <CountingNote />
+          {/* The tagline of System > Settings > Branding (empty there: no line). */}
+          {branding.tagline && (
+            <p className="text-muted-foreground" data-testid="overview-tagline">
+              {branding.tagline}
+            </p>
+          )}
         </div>
         <ClusterPicker value={clusterId} onChange={pickCluster} />
       </div>

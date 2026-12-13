@@ -43,7 +43,7 @@ test.describe('single sign-on settings', () => {
     await page.waitForURL((url) => url.port === '8080' && url.pathname === '/');
     await expect(page.getByTestId('current-user')).not.toContainText('Admin');
     await expect(
-      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'System' }),
+      page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'System' }),
     ).toHaveCount(0);
     expect((await page.request.get('/api/v1/admin/settings/sso')).status()).toBe(403);
     const overview = (await (await page.request.get('/api/v1/overview')).json()) as {

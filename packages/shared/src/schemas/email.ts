@@ -133,14 +133,25 @@ export type EmailStatusDto = z.infer<typeof emailStatusSchema>;
  * Emails the findings that match the Findings page filters, as a CSV attachment. A cluster
  * and a namespace are both required, to keep reports small.
  */
-export const sendFindingsReportSchema = z.strictObject({
-  ...findingExportQuerySchema.shape,
+const reportLocation = {
   clusterId: z.uuid({ error: 'Select a cluster' }),
   namespace: z
     .string()
     .min(1, 'Select a namespace')
     .max(63)
     .regex(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/, 'Must be a namespace name'),
+};
+
+/**
+ * The findings report of one namespace of one cluster, filtered like the Findings page:
+ * emailed, or downloaded as a PDF (GET /api/v1/findings/report.pdf, docs/adr/0022).
+ */
+export const findingsReportQuerySchema = findingExportQuerySchema.extend(reportLocation);
+export type FindingsReportQuery = z.infer<typeof findingsReportQuerySchema>;
+
+export const sendFindingsReportSchema = z.strictObject({
+  ...findingExportQuerySchema.shape,
+  ...reportLocation,
   to: emailAddressSchema,
   /** Added to the message body. */
   note: nullableText(500).default(null),

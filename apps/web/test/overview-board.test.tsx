@@ -75,7 +75,6 @@ describe('overview dashboard', () => {
   it('lists counted severities in a ledger with share and weekly change', async () => {
     mockApi(routes);
     renderRoute('/');
-    await screen.findByTestId('counting-note');
     const ledger = await screen.findByTestId('severity-ledger');
     const critical = within(ledger).getByRole('row', { name: /Critical/ });
     // 3 of 12 occurrences; 2 a week ago, so up by 1 (bad).

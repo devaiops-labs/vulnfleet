@@ -11,7 +11,9 @@ test.describe('dashboard (web build, API mocked)', () => {
     });
     await mockDashboardApi(page);
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Fleet overview' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Vulnerabilities', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('img', { name: /Critical 3, High 4/ }).first()).toBeVisible();
     await expect(page.getByRole('img', { name: /Occurrences by severity, 1 days/ })).toBeVisible();
     await page.getByRole('link', { name: 'Alpha production' }).click();
@@ -41,16 +43,59 @@ test.describe('dashboard (web build, API mocked)', () => {
     );
   });
 
+  test('collapses the side menu to icons with the arrow, and keeps it after a reload', async ({
+    page,
+  }) => {
+    await mockDashboardApi(page);
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(nav.getByRole('list', { name: 'Overview' })).toBeVisible();
+    const menu = page.locator('#side-menu');
+    const wide = (await menu.boundingBox())?.width ?? 0;
+    await page.getByRole('button', { name: 'Collapse menu' }).click();
+    await expect(nav.getByRole('list', { name: 'Overview' })).toHaveCount(0);
+    expect((await menu.boundingBox())?.width ?? 0).toBeLessThan(wide / 2);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Expand menu' })).toBeVisible();
+    // A group icon opens the menu with that group expanded.
+    await nav.getByRole('button', { name: 'Vulnerabilities' }).click();
+    await nav
+      .getByRole('list', { name: 'Vulnerabilities' })
+      .getByRole('link', { name: 'Findings' })
+      .click();
+    await expect(page).toHaveURL(/\/findings$/);
+    await expect(page.getByRole('button', { name: 'Collapse menu' })).toBeVisible();
+  });
+
+  test('offers the findings report as PDF once a cluster and a namespace are selected', async ({
+    page,
+  }) => {
+    await mockDashboardApi(page);
+    await page.goto('/findings');
+    await expect(page.getByRole('link', { name: /Export PDF/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await page.goto(`/findings?clusterId=${ALPHA}&namespace=payments`);
+    await expect(page.getByRole('link', { name: /Export PDF/ })).toHaveAttribute(
+      'href',
+      `/api/v1/findings/report.pdf?clusterId=${ALPHA}&namespace=payments`,
+    );
+  });
+
   test('uses the full screen width and keeps short table cells on one line', async ({ page }) => {
     await mockDashboardApi(page);
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/findings');
     await expect(page.getByText('CVE-2099-0001')).toBeVisible();
-    // The content spans the window; only the side padding is left around the table.
+    // The content spans the window next to the side menu; only the side padding is left
+    // around the table.
     const main = await page.getByRole('main').boundingBox();
-    expect(main?.width).toBe(1920);
+    const menu = await page.locator('#side-menu').boundingBox();
+    expect((main?.x ?? 0) + (main?.width ?? 0)).toBe(1920);
+    expect(main?.x).toBe(menu?.width);
     const table = await page.getByRole('table').boundingBox();
-    expect(table?.width ?? 0).toBeGreaterThan(1800);
+    expect(table?.width ?? 0).toBeGreaterThan(1920 - (menu?.width ?? 0) - 120);
     for (const header of await page.getByRole('columnheader').all()) {
       const box = await header.boundingBox();
       expect(box?.height ?? 0).toBeLessThan(44);
@@ -117,7 +162,11 @@ test.describe('dashboard (web build, API mocked)', () => {
   }) => {
     await mockDashboardApi(page);
     await page.goto('/images');
-    await page.getByRole('link', { name: /example\/keycloak:26\.8\.2/ }).click();
+    // The Images page opens the image page; its findings are on the Findings page.
+    const link = page.getByRole('link', { name: /example\/keycloak:26\.8\.2/ });
+    const href = (await link.getAttribute('href')) ?? '';
+    expect(href).toMatch(/^\/images\/[0-9a-f-]{36}$/);
+    await page.goto(`/findings?imageId=${href.split('/').pop() ?? ''}`);
     await expect(page).toHaveURL(/\/findings\?imageId=/);
     const context = page.getByRole('region', { name: 'Image filter' });
     await expect(context).toContainText('Showing findings for image');

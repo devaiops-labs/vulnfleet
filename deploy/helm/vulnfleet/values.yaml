@@ -50,9 +50,17 @@ config:
     maxRows: 20000
     maxBytes: 10485760
     perUserPerHour: 20
+  # SBOM reports of the Trivy Operator (SbomReport, ClusterSbomReport): listed by the
+  # collector and shown in the SBOM area of the portal. The monitored clusters need list
+  # access to sbomreports and clustersbomreports (deploy/cluster-rbac). Off: nothing is
+  # listed and the SBOM area is hidden; stored SBOMs are kept.
+  sbom:
+    enabled: true
   sync:
     concurrency: 4
     pageSize: 100
+    # Page size of the SBOM listing (1-100): one SbomReport can be close to 1.5 MB.
+    sbomPageSize: 10
     requestTimeoutMs: 30000
     maxRetries: 3
     retryBaseDelayMs: 1000

@@ -90,7 +90,7 @@ describe('namespace exclusions', () => {
     });
   });
 
-  it('are mentioned in what the overview counts', async () => {
+  it('are no longer spelled out under the overview title', async () => {
     mockApi({
       '/api/v1/settings/vulnerabilities': { ...settings, namespaceExclusions: 2 },
       '/api/v1/overview': (await import('./mock-api')).overviewBody,
@@ -99,9 +99,11 @@ describe('namespace exclusions', () => {
       '/api/v1/images': { items: [], page: 1, pageSize: 5, total: 0 },
     });
     renderRoute('/');
-    expect(await screen.findByTestId('counting-note')).toHaveTextContent(
-      'Counting Critical and High vulnerabilities, without 2 excluded namespaces.',
-    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Vulnerabilities' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('counting-note')).not.toBeInTheDocument();
+    expect(screen.queryByText(/excluded namespaces/)).not.toBeInTheDocument();
   });
 });
 
@@ -174,7 +176,7 @@ describe('email settings', () => {
     });
   });
 
-  it('is in the System side menu', async () => {
+  it('is in the System group of the side menu', async () => {
     mockApi({ '/api/v1/admin/settings/email': { settings: null, limits } });
     renderRoute('/system/settings/email');
     expect(await screen.findByRole('link', { name: 'Email' })).toHaveAttribute(
@@ -225,5 +227,36 @@ describe('emailing a findings report', () => {
       to: 'team@example.com',
       note: null,
     });
+  });
+});
+
+describe('findings report as PDF', () => {
+  const routes = {
+    '/api/v1/findings': { items: [], page: 1, pageSize: 50, total: 0 },
+    '/api/v1/filter-options': filterOptionsBody,
+    '/api/v1/settings/vulnerabilities': settings,
+    // Email is off: the PDF does not need it.
+    '/api/v1/settings/email': { enabled: false, allowedDomains: [] },
+  };
+
+  it('needs a cluster and a namespace', async () => {
+    mockApi(routes);
+    renderRoute(`/findings?clusterId=${ALPHA}`);
+    const pdf = await screen.findByRole('link', { name: /Export PDF/ });
+    expect(pdf).toHaveAttribute('aria-disabled', 'true');
+    expect(pdf).not.toHaveAttribute('href');
+    expect(pdf).toHaveAttribute(
+      'title',
+      'Select a cluster and a namespace to export this report as PDF',
+    );
+  });
+
+  it('downloads the report with the filters in use', async () => {
+    mockApi(routes);
+    renderRoute(`/findings?clusterId=${ALPHA}&namespace=payments&severity=CRITICAL&fixable=true`);
+    expect(await screen.findByRole('link', { name: /Export PDF/ })).toHaveAttribute(
+      'href',
+      `/api/v1/findings/report.pdf?clusterId=${ALPHA}&namespace=payments&severity=CRITICAL&fixable=true`,
+    );
   });
 });

@@ -2,7 +2,8 @@ import { createServer, type Server } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { loadTls } from './fixtures.js';
 
-type Resource = 'vulnerabilityreports' | 'clustervulnerabilityreports';
+type Resource =
+  'vulnerabilityreports' | 'clustervulnerabilityreports' | 'sbomreports' | 'clustersbomreports';
 
 export interface FakeRequest {
   resource: string;
@@ -26,6 +27,8 @@ export class FakeKubeApi {
   readonly items: Record<Resource, unknown[]> = {
     vulnerabilityreports: [],
     clustervulnerabilityreports: [],
+    sbomreports: [],
+    clustersbomreports: [],
   };
   readonly requests: FakeRequest[] = [];
   /** Answers for the next requests, consumed in order (any resource). */
@@ -36,6 +39,11 @@ export class FakeKubeApi {
   continueFailures: FakeResponseOverride[] = [];
   clusterCrdInstalled = true;
   namespacedCrdInstalled = true;
+  /** SBOM CRDs: installed (404 otherwise) and allowed by RBAC (403 otherwise). */
+  sbomCrdInstalled = true;
+  sbomForbidden = false;
+  /** Fails SBOM requests only, with this answer, while set. */
+  sbomAlways: FakeResponseOverride | undefined;
   token: string;
   private server: Server | undefined;
 
@@ -84,12 +92,17 @@ export class FakeKubeApi {
   reset(): void {
     this.items.vulnerabilityreports = [];
     this.items.clustervulnerabilityreports = [];
+    this.items.sbomreports = [];
+    this.items.clustersbomreports = [];
     this.requests.length = 0;
     this.queue.length = 0;
     this.always = undefined;
     this.continueFailures = [];
     this.clusterCrdInstalled = true;
     this.namespacedCrdInstalled = true;
+    this.sbomCrdInstalled = true;
+    this.sbomForbidden = false;
+    this.sbomAlways = undefined;
   }
 
   private handle(
@@ -117,6 +130,17 @@ export class FakeKubeApi {
     }
     const resource = match?.[1] as Resource | undefined;
     if (!resource || !(resource in this.items)) return Promise.resolve(status(404, 'Not Found'));
+    if (resource.includes('sbom')) {
+      if (this.sbomAlways) return Promise.resolve(this.sbomAlways);
+      if (this.sbomForbidden) {
+        return Promise.resolve(
+          status(403, `${resource}.aquasecurity.github.io is forbidden: cannot list resource`),
+        );
+      }
+      if (!this.sbomCrdInstalled) {
+        return Promise.resolve(status(404, 'the server could not find the requested resource'));
+      }
+    }
     if (resource === 'clustervulnerabilityreports' && !this.clusterCrdInstalled) {
       return Promise.resolve(status(404, 'the server could not find the requested resource'));
     }
