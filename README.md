@@ -83,10 +83,11 @@ history, and shows each team only what belongs to them.
   email the vulnerability report or download it as a **PDF**.
 - **Vulnerabilities**: each CVE once, with where it occurs and every affected package version.
 - **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
-  Each image has its own page with **Vulnerabilities** and **SBOM** tabs.
+  Each image has its own page with **Vulnerabilities**, **SBOM**, and **Exposed secrets** tabs.
 - **Side menu** (0.7.0): groups that expand in place. **Overview** has one overview per
-  report type (Vulnerabilities, SBOM); then one group per report type, **Vulnerabilities**
-  (Findings, Vulnerabilities, Images) and **SBOM** (Components, Images); then **System** for
+  report type (Vulnerabilities, SBOM, Exposed Secrets); then one group per report type,
+  **Vulnerabilities** (Findings, Vulnerabilities, Images), **SBOM** (Components, Images), and
+  **Exposed Secrets** (Findings, Images); then **System** for
   platform admins. The group of the current page opens by itself, and the arrow at the bottom
   collapses the menu to icons (remembered in the browser); on small screens the menu is a
   drawer behind the menu button.
@@ -100,6 +101,16 @@ history, and shows each team only what belongs to them.
   of that package in that image, and CSV export; **Images**, with the CycloneDX document of
   each image to download. Each image's SBOM is stored once, by digest, however many
   workloads run it ([details](#sbom-reports)).
+- **Exposed Secrets** (0.8.0): **Overview > Exposed Secrets** and the **Exposed Secrets** group
+  of the side menu show the credentials and keys the Trivy Operator finds in the files of each
+  image (cloud keys, tokens, private keys, passwords). **Overview** with counters (exposed
+  secrets, rules, images, workloads without secrets, namespaces, clusters), the split by
+  severity, categories, the most affected namespaces, the rules matched most, and the most
+  affected images, and **Export PDF** with the exposed secrets of the selected namespace;
+  **Findings**, one row per secret with its rule, category, file, and the matching line
+  **masked**, filters by severity, category, rule, and text, counters for the filters, and CSV
+  export; **Images**, the images with secrets by severity. Secret values never reach the
+  portal: the collector masks them before storing anything ([details](#exposed-secrets)).
 - **Shareable views**: filters live in the URL.
 - **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional
   Keycloak single sign-on (OpenID Connect) with back-channel logout, set up in the portal:
@@ -118,8 +129,8 @@ history, and shows each team only what belongs to them.
   vulnerability report of a namespace they can see, filtered, in the body of the message
   (with the Branding logo, totals by severity, the most affected images and packages, and
   the 50 most severe findings) and every finding in a CSV attachment.
-- **PDF reports** (0.7.0): the vulnerability report and the complete SBOM of a namespace, as
-  professional documents about the project, with the Branding logo
+- **PDF reports** (0.7.0): the vulnerability report, the complete SBOM, and (0.8.0) the exposed
+  secrets of a namespace, as professional documents about the project, with the Branding logo
   ([details](#pdf-reports)).
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
   (branding, severity levels, suppressions, single sign-on, email) in one group of the side
@@ -259,12 +270,12 @@ Secret.
 
 From 0.5.0, every release publishes the chart as an OCI artifact to the GitHub Container
 Registry, with the chart version and `appVersion` equal to the release, next to the three
-images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with build provenance):
+images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with an SBOM and BuildKit build
+provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.7.0
-gh attestation verify oci://ghcr.io/devaiops-labs/charts/vulnfleet:0.7.0 --owner devaiops-labs
-gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.7.0 --owner devaiops-labs
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.8.0
+docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.8.0 --format '{{ json .Provenance }}'
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -325,7 +336,7 @@ gh attestation verify oci://ghcr.io/devaiops-labs/vulnfleet-api:0.7.0 --owner de
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.7.0 -n vulnfleet -f my-values.yaml
+     --version 0.8.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -358,10 +369,11 @@ server over HTTPS.
 
 [`deploy/cluster-rbac/vulnfleet-reader.yaml`](deploy/cluster-rbac/vulnfleet-reader.yaml)
 creates a namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
-`vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, and
-`clustersbomreports` only (no Secrets, no Pods), its binding, and a long-lived token.
-Clusters registered before 0.7.0 need the manifest (or the setup commands) applied again to
-show SBOMs; until then their vulnerabilities are collected as before.
+`vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, `clustersbomreports`,
+and `exposedsecretreports` only (no Kubernetes Secrets, no Pods), its binding, and a long-lived
+token. Clusters registered before 0.8.0 need the manifest (or the setup commands) applied again
+to show exposed secrets (and, before 0.7.0, SBOMs); until then their vulnerabilities are
+collected as before.
 
 ```bash
 kubectl config current-context        # make sure this is the cluster you are onboarding
@@ -370,6 +382,7 @@ kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
 SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
 kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA   # yes
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA            # yes
+kubectl auth can-i list exposedsecretreports.aquasecurity.github.io -A --as=$SA   # yes
 kubectl auth can-i list secrets -A --as=$SA                                      # no
 ```
 
@@ -514,6 +527,35 @@ default), because one SBOM can be close to 1.5 MB.
 
 Details in [ADR 0021](docs/adr/0021-sbom-reports.md).
 
+### Exposed secrets
+
+The Trivy Operator writes an `ExposedSecretReport` for each workload container when secret
+scanning is on (its `operator.exposedSecretScannerEnabled` setting, on by default): plaintext
+credentials found in the files of the image, such as cloud access keys, tokens, private keys,
+and passwords. The collector lists them after the SBOM reports, in a
+separate stage with `SYNC_PAGE_SIZE`.
+
+- **Values are never stored.** Trivy masks the secret in the matching line it reports. The
+  collector masks it again before anything is written: a line without Trivy's mask keeps only
+  what comes before the first `=` or `:`, any remaining run of 16 or more letters and digits
+  becomes `********`, and control characters are removed. Lists, CSV exports, PDFs, logs, and
+  audit records only ever see the masked line.
+- **Every severity is shown.** Secrets are few and always worth a look, so the counted
+  severities and the CVE suppressions of the vulnerability settings do not apply to them.
+- **Same rules as vulnerabilities.** Access by cluster and namespace, only the newest report
+  of each workload, and namespace exclusions apply to exposed secrets too.
+- **Exposed secrets unavailable.** A cluster whose reader cannot list `exposedsecretreports`
+  (HTTP 403: apply the current RBAC) or that has no such CRD (HTTP 404) shows "exposed secrets
+  unavailable". Any other failure keeps the reports of the previous sync. Neither ever fails
+  the sync of vulnerabilities.
+- **PDF, no email.** **Export PDF** on the overview needs a cluster and a namespace, like the
+  SBOM PDF. Exposed secrets are not emailed: a list of leaked credentials should not travel by
+  email.
+- **Off switch.** `SECRETS_ENABLED=false` (`config.secrets.enabled: false` in the Helm chart)
+  stops the listing and hides the Exposed Secrets area. Stored reports are kept.
+
+Details in [ADR 0023](docs/adr/0023-exposed-secrets.md).
+
 ### Email reports
 
 A platform admin sets up outgoing email in **System > Settings > Email**: the SMTP server
@@ -554,6 +596,12 @@ the namespace, in landscape A4:
   **3. Images and workloads**, **4. Component inventory** (one section per image with every
   component, its version, package URL, licenses, and known CVEs), and **5. About this
   report**.
+- **Exposed Secrets overview > Export PDF** (0.8.0): the exposed secrets of the namespace.
+  Cover with the facts (exposed secrets, Critical and High, rules, images and workloads with
+  secrets out of those scanned), then **1. Executive summary** (counters, secrets by severity
+  and category, rules matched), **2. Images and workloads**, **3. Exposed secrets** (one
+  section per image with every secret: severity, rule, file, the masked line, and workload),
+  and **4. About this report**. Secret values are never printed.
 
 Each report has the logo configured in **Branding** on the cover and on every page (PNG or
 JPEG; otherwise the built-in mark), bookmarks per chapter, and page numbers. The cluster and
@@ -604,29 +652,30 @@ Everything is configured with environment variables, validated at startup: the p
 refuses to start on an invalid value and never prints secrets. The full list with defaults
 and comments is in [`.env.example`](.env.example); the Helm chart maps them to values.
 
-| Variable                                          | Default                     | Description                                                                                 |
-| ------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                    |                             | PostgreSQL 15+ connection string. **Required.**                                             |
-| `TOKEN_ENCRYPTION_KEYS`                           |                             | `version:base64key` pairs (32 random bytes each) that encrypt cluster tokens. **Required.** |
-| `TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION`             | `v1`                        | Key used for new tokens; keep old keys listed while rotating.                               |
-| `PUBLIC_URL`                                      |                             | Browser-facing origin. Required in production and for single sign-on.                       |
-| `AUTH_MODE`                                       | `session`                   | `session` for real sign-in. `dev` (every request is an admin) is refused in production.     |
-| `LOCAL_LOGIN_ENABLED`                             | `true`                      | Username and password sign-in; `false` turns it off once single sign-on is enabled.         |
-| `SESSION_IDLE_MINUTES` / `SESSION_ABSOLUTE_HOURS` | `30` / `12`                 | Session lifetime.                                                                           |
-| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES`       | `5` / `15`                  | Local account lockout.                                                                      |
-| `SYNC_CONCURRENCY`                                | `4`                         | Clusters synced in parallel by one collector.                                               |
-| `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                          |
-| `SBOM_ENABLED`                                    | `true`                      | List SBOM reports and show the SBOM area ([SBOM reports](#sbom-reports)).                   |
-| `SYNC_SBOM_PAGE_SIZE`                             | `10`                        | SBOM reports per list request (1-100).                                                      |
-| `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                   |
-| `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                         |
-| `EMAIL_REPORT_MAX_ROWS`                           | `20000`                     | Largest findings report sent by email, in rows.                                             |
-| `EMAIL_REPORT_MAX_BYTES`                          | `10485760`                  | Largest CSV attachment of an emailed report (10 MB).                                        |
-| `EMAIL_REPORTS_PER_HOUR`                          | `20`                        | Reports one person may email per hour.                                                      |
-| `RETENTION_*_DAYS`                                | `400` / `90` / `30` / `365` | Retention of daily stats, daily CVE sets, sync runs, and audit events.                      |
-| `METRICS_ENABLED`                                 | `true`                      | Prometheus metrics on the api and collector ports.                                          |
-| `API_DOCS_ENABLED`                                | `true`                      | OpenAPI UI at `/api/docs`.                                                                  |
-| `LOG_LEVEL`                                       | `info`                      | `fatal`, `error`, `warn`, `info`, `debug`, or `trace`.                                      |
+| Variable                                          | Default                     | Description                                                                                          |
+| ------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                    |                             | PostgreSQL 15+ connection string. **Required.**                                                      |
+| `TOKEN_ENCRYPTION_KEYS`                           |                             | `version:base64key` pairs (32 random bytes each) that encrypt cluster tokens. **Required.**          |
+| `TOKEN_ENCRYPTION_ACTIVE_KEY_VERSION`             | `v1`                        | Key used for new tokens; keep old keys listed while rotating.                                        |
+| `PUBLIC_URL`                                      |                             | Browser-facing origin. Required in production and for single sign-on.                                |
+| `AUTH_MODE`                                       | `session`                   | `session` for real sign-in. `dev` (every request is an admin) is refused in production.              |
+| `LOCAL_LOGIN_ENABLED`                             | `true`                      | Username and password sign-in; `false` turns it off once single sign-on is enabled.                  |
+| `SESSION_IDLE_MINUTES` / `SESSION_ABSOLUTE_HOURS` | `30` / `12`                 | Session lifetime.                                                                                    |
+| `LOGIN_MAX_FAILURES` / `LOGIN_LOCK_MINUTES`       | `5` / `15`                  | Local account lockout.                                                                               |
+| `SYNC_CONCURRENCY`                                | `4`                         | Clusters synced in parallel by one collector.                                                        |
+| `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                                   |
+| `SBOM_ENABLED`                                    | `true`                      | List SBOM reports and show the SBOM area ([SBOM reports](#sbom-reports)).                            |
+| `SECRETS_ENABLED`                                 | `true`                      | List exposed secret reports and show the Exposed Secrets area ([Exposed secrets](#exposed-secrets)). |
+| `SYNC_SBOM_PAGE_SIZE`                             | `10`                        | SBOM reports per list request (1-100).                                                               |
+| `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                            |
+| `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                                  |
+| `EMAIL_REPORT_MAX_ROWS`                           | `20000`                     | Largest findings report sent by email, in rows.                                                      |
+| `EMAIL_REPORT_MAX_BYTES`                          | `10485760`                  | Largest CSV attachment of an emailed report (10 MB).                                                 |
+| `EMAIL_REPORTS_PER_HOUR`                          | `20`                        | Reports one person may email per hour.                                                               |
+| `RETENTION_*_DAYS`                                | `400` / `90` / `30` / `365` | Retention of daily stats, daily CVE sets, sync runs, and audit events.                               |
+| `METRICS_ENABLED`                                 | `true`                      | Prometheus metrics on the api and collector ports.                                                   |
+| `API_DOCS_ENABLED`                                | `true`                      | OpenAPI UI at `/api/docs`.                                                                           |
+| `LOG_LEVEL`                                       | `info`                      | `fatal`, `error`, `warn`, `info`, `debug`, or `trace`.                                               |
 
 The web container reads `VULNFLEET_API_UPSTREAM` (api `host:port`),
 `VULNFLEET_TRUSTED_PROXIES` (CIDRs whose `X-Forwarded-For` is trusted), and
@@ -723,10 +772,13 @@ Done ([changelog](CHANGELOG.md)):
   SBOM and vulnerability tabs on each image, CycloneDX download, and CSV export; PDF reports
   of a namespace (vulnerabilities and SBOM) with the Branding logo, an emailed report with
   the same layout, and a side menu with one group per report type.
+- 0.8.0: exposed secrets of the Trivy Operator: an Exposed Secrets area (overview, findings,
+  images), an Exposed secrets tab on each image, CSV export, and a PDF report of a namespace,
+  with every secret value masked by the collector before it is stored.
 
 Planned or under consideration (contributions welcome):
 
-- Other Trivy Operator reports (config audit, exposed secrets, compliance)
+- Other Trivy Operator reports (config audit, compliance)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings, and
   scheduled email reports
 - Group sync from OIDC claims

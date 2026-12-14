@@ -14,6 +14,7 @@ import { HealthModule } from './health/health.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SbomModule } from './sbom/sbom.module.js';
+import { SecretsModule } from './secrets/secrets.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SsoModule } from './sso/sso.module.js';
 
@@ -33,6 +34,7 @@ import { SsoModule } from './sso/sso.module.js';
     ClustersModule,
     DashboardModule,
     SbomModule,
+    SecretsModule,
     GroupsModule,
     BrandingModule,
     SettingsModule,

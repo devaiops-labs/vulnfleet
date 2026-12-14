@@ -112,6 +112,12 @@ export const envSchema = z
     SBOM_ENABLED: booleanFromString.default(true),
     /** Page size of the SBOM listing: one SbomReport can be close to 1.5 MB. */
     SYNC_SBOM_PAGE_SIZE: z.coerce.number().int().min(1).max(100).default(10),
+    /**
+     * Exposed secret reports of the Trivy Operator (docs/adr/0023): listed by the collector
+     * (with SYNC_PAGE_SIZE) and shown in the portal. Off: nothing is listed and the Exposed
+     * Secrets area is hidden.
+     */
+    SECRETS_ENABLED: booleanFromString.default(true),
     SYNC_MAX_RESPONSE_BYTES: z.coerce
       .number()
       .int()

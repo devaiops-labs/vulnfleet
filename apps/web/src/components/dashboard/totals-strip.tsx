@@ -2,7 +2,7 @@ import type { SeverityCounts } from '@vulnfleet/shared';
 import type { ReactNode } from 'react';
 import { useCountedSeverities } from '@/features/settings/queries';
 import { formatNumber } from '@/lib/format';
-import { SEVERITY_COLOR, SEVERITY_LABEL } from '@/lib/severity';
+import { SEVERITY_COLOR, SEVERITY_LABEL, type Severity } from '@/lib/severity';
 import { cn } from '@/lib/utils';
 import { formatShare } from './severity';
 
@@ -28,17 +28,21 @@ export function TotalsStrip({
   stale,
   error,
   testId,
+  severities,
 }: {
   label: string;
   figures: readonly StripFigure[];
-  bySeverity?: SeverityCounts;
+  bySeverity?: SeverityCounts | undefined;
+  /** Severities to show; the counted severities of the vulnerability settings by default. */
+  severities?: readonly Severity[] | undefined;
   severityNote?: string;
   pending: boolean;
   stale: boolean;
   error: boolean;
   testId: string;
 }) {
-  const counted = useCountedSeverities();
+  const countedSeverities = useCountedSeverities();
+  const counted = severities ?? countedSeverities;
   if (error) {
     return (
       <p

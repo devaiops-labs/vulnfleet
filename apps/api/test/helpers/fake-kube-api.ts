@@ -3,7 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { loadTls } from './fixtures.js';
 
 type Resource =
-  'vulnerabilityreports' | 'clustervulnerabilityreports' | 'sbomreports' | 'clustersbomreports';
+  | 'vulnerabilityreports'
+  | 'clustervulnerabilityreports'
+  | 'sbomreports'
+  | 'clustersbomreports'
+  | 'exposedsecretreports';
 
 export interface FakeRequest {
   resource: string;
@@ -29,6 +33,7 @@ export class FakeKubeApi {
     clustervulnerabilityreports: [],
     sbomreports: [],
     clustersbomreports: [],
+    exposedsecretreports: [],
   };
   readonly requests: FakeRequest[] = [];
   /** Answers for the next requests, consumed in order (any resource). */
@@ -44,6 +49,11 @@ export class FakeKubeApi {
   sbomForbidden = false;
   /** Fails SBOM requests only, with this answer, while set. */
   sbomAlways: FakeResponseOverride | undefined;
+  /** Exposed secret CRD: installed (404 otherwise) and allowed by RBAC (403 otherwise). */
+  secretCrdInstalled = true;
+  secretForbidden = false;
+  /** Fails exposed secret requests only, with this answer, while set. */
+  secretAlways: FakeResponseOverride | undefined;
   token: string;
   private server: Server | undefined;
 
@@ -94,6 +104,7 @@ export class FakeKubeApi {
     this.items.clustervulnerabilityreports = [];
     this.items.sbomreports = [];
     this.items.clustersbomreports = [];
+    this.items.exposedsecretreports = [];
     this.requests.length = 0;
     this.queue.length = 0;
     this.always = undefined;
@@ -103,6 +114,9 @@ export class FakeKubeApi {
     this.sbomCrdInstalled = true;
     this.sbomForbidden = false;
     this.sbomAlways = undefined;
+    this.secretCrdInstalled = true;
+    this.secretForbidden = false;
+    this.secretAlways = undefined;
   }
 
   private handle(
@@ -138,6 +152,17 @@ export class FakeKubeApi {
         );
       }
       if (!this.sbomCrdInstalled) {
+        return Promise.resolve(status(404, 'the server could not find the requested resource'));
+      }
+    }
+    if (resource === 'exposedsecretreports') {
+      if (this.secretAlways) return Promise.resolve(this.secretAlways);
+      if (this.secretForbidden) {
+        return Promise.resolve(
+          status(403, `.aquasecurity.github.io is forbidden: cannot list resource`),
+        );
+      }
+      if (!this.secretCrdInstalled) {
         return Promise.resolve(status(404, 'the server could not find the requested resource'));
       }
     }

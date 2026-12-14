@@ -26,6 +26,7 @@ export class MetricsService {
   private readonly syncDuration: Histogram<'cluster' | 'status'>;
   private readonly invalidReports: Counter<'cluster'>;
   private readonly sbomSyncs: Counter<'cluster' | 'status'>;
+  private readonly secretSyncs: Counter<'cluster' | 'status'>;
   /** Cluster rows of the scrape in progress, shared by the per-cluster gauges. */
   private clusterRows: Promise<ClusterMetricsRow[]> | undefined;
 
@@ -83,6 +84,13 @@ export class MetricsService {
       registers: [this.registry],
     });
 
+    this.secretSyncs = new Counter({
+      name: 'vulnfleet_secret_syncs_total',
+      help: 'Exposed secret stages of cluster syncs, by status (available, unavailable, failed).',
+      labelNames: ['cluster', 'status'],
+      registers: [this.registry],
+    });
+
     if (component === 'collector') this.registerClusterGauges();
   }
 
@@ -103,6 +111,10 @@ export class MetricsService {
 
   recordSbomSync(cluster: string, status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED'): void {
     this.sbomSyncs.inc({ cluster, status: status.toLowerCase() });
+  }
+
+  recordSecretSync(cluster: string, status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED'): void {
+    this.secretSyncs.inc({ cluster, status: status.toLowerCase() });
   }
 
   async render(): Promise<string> {

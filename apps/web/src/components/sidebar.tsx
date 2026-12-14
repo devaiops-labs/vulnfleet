@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Boxes,
   ChevronRight,
+  KeyRound,
   LayoutDashboard,
   Settings2,
   ShieldAlert,
@@ -10,6 +11,7 @@ import {
 import { Link, useLocation } from 'react-router';
 import { useCurrentUser } from '@/features/auth/queries';
 import { useSbomStatus } from '@/features/sbom/queries';
+import { useSecretStatus } from '@/features/secrets/queries';
 import { cn } from '@/lib/utils';
 
 /** Whether an item is the current page, from the path and the query string. */
@@ -21,6 +23,8 @@ export interface NavItem {
   match: Match;
   /** Shown only when the SBOM feature is on. */
   sbom?: boolean;
+  /** Shown only when the exposed secrets feature is on. */
+  secrets?: boolean;
 }
 
 export interface NavSection {
@@ -30,7 +34,7 @@ export interface NavSection {
 }
 
 export interface NavGroup {
-  key: 'overview' | 'vulnerabilities' | 'sbom' | 'system';
+  key: 'overview' | 'vulnerabilities' | 'sbom' | 'secrets' | 'system';
   label: string;
   icon: LucideIcon;
   sections: readonly NavSection[];
@@ -44,6 +48,10 @@ const under =
 /** The image page belongs to the SBOM group when its SBOM tab is open. */
 const imageSbomTab: Match = (pathname, search) =>
   pathname.startsWith('/images/') && search.get('tab') === 'sbom';
+
+/** The image page belongs to the Exposed Secrets group when its secrets tab is open. */
+const imageSecretsTab: Match = (pathname, search) =>
+  pathname.startsWith('/images/') && search.get('tab') === 'secrets';
 
 /**
  * The side menu (docs/adr/0021): Overview (one overview per report type), then one group
@@ -60,6 +68,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
         items: [
           { to: '/', label: 'Vulnerabilities', match: (pathname) => pathname === '/' },
           { to: '/sbom', label: 'SBOM', match: (pathname) => pathname === '/sbom', sbom: true },
+          {
+            to: '/secrets',
+            label: 'Exposed Secrets',
+            match: (pathname) => pathname === '/secrets',
+            secrets: true,
+          },
         ],
       },
     ],
@@ -77,7 +91,9 @@ export const NAV_GROUPS: readonly NavGroup[] = [
             to: '/images',
             label: 'Images',
             match: (pathname, search) =>
-              under('/images')(pathname, search) && !imageSbomTab(pathname, search),
+              under('/images')(pathname, search) &&
+              !imageSbomTab(pathname, search) &&
+              !imageSecretsTab(pathname, search),
           },
         ],
       },
@@ -96,6 +112,24 @@ export const NAV_GROUPS: readonly NavGroup[] = [
             label: 'Images',
             match: (pathname, search) =>
               under('/sbom/images')(pathname, search) || imageSbomTab(pathname, search),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'secrets',
+    label: 'Exposed Secrets',
+    icon: KeyRound,
+    sections: [
+      {
+        items: [
+          { to: '/secrets/findings', label: 'Findings', match: under('/secrets/findings') },
+          {
+            to: '/secrets/images',
+            label: 'Images',
+            match: (pathname, search) =>
+              under('/secrets/images')(pathname, search) || imageSecretsTab(pathname, search),
           },
         ],
       },
@@ -167,9 +201,9 @@ function groupIsActive(group: NavGroup, pathname: string, search: URLSearchParam
 }
 
 /**
- * Always-visible side menu. Overview, Vulnerabilities, SBOM, and System are groups that
- * expand when clicked. The group of the current page starts expanded. SBOM is hidden
- * when the API says it is off, System for anyone but platform admins.
+ * Always-visible side menu. Overview, Vulnerabilities, SBOM, Exposed Secrets, and System are groups that
+ * expand when clicked. The group of the current page starts expanded. SBOM and Exposed
+ * Secrets are hidden when the API says they are off, System for anyone but platform admins.
  */
 export function Sidebar({
   collapsed = false,
@@ -183,21 +217,26 @@ export function Sidebar({
 }) {
   const me = useCurrentUser();
   const sbom = useSbomStatus();
+  const secrets = useSecretStatus();
   const location = useLocation();
   const search = new URLSearchParams(location.search);
   // Groups the person opened or closed; the others follow the current page.
   const [toggled, setToggled] = useState<Partial<Record<NavGroup['key'], boolean>>>({});
 
   const sbomEnabled = sbom.data?.enabled === true;
+  const secretsEnabled = secrets.data?.enabled === true;
   const groups = NAV_GROUPS.filter((group) => {
     if (group.key === 'sbom') return sbomEnabled;
+    if (group.key === 'secrets') return secretsEnabled;
     if (group.key === 'system') return me.data?.isPlatformAdmin === true;
     return true;
   }).map((group) => ({
     ...group,
     sections: group.sections.map((section) => ({
       ...section,
-      items: section.items.filter((item) => sbomEnabled || !item.sbom),
+      items: section.items.filter(
+        (item) => (sbomEnabled || !item.sbom) && (secretsEnabled || !item.secrets),
+      ),
     })),
   }));
 

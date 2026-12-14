@@ -51,6 +51,8 @@ test.describe('foundation', () => {
     expect((await request.get('/api/v1/findings/export.csv')).status()).toBe(401);
     expect((await request.get('/api/v1/findings/report.pdf')).status()).toBe(401);
     expect((await request.get('/api/v1/sbom/report.pdf')).status()).toBe(401);
+    expect((await request.get('/api/v1/secrets/report.pdf')).status()).toBe(401);
+    expect((await request.get('/api/v1/secrets/findings/export.csv')).status()).toBe(401);
     expect((await request.get('/api/v1/admin/users')).status()).toBe(401);
     expect((await request.get('/api/v1/auth/config')).status()).toBe(200);
   });

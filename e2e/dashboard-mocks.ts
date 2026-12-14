@@ -276,6 +276,7 @@ const RESPONSES: Record<string, unknown> = {
   },
   '/api/v1/images/totals': { images: 2, workloads: 3, totals },
   '/api/v1/sbom/status': { enabled: false, clusters: [] },
+  '/api/v1/secrets/status': { enabled: false, clusters: [] },
   '/api/v1/settings/email': { enabled: false, allowedDomains: [] },
   '/api/v1/vulnerabilities/totals': {
     uniqueVulnerabilities: 9,

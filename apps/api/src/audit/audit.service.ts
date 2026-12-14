@@ -13,6 +13,7 @@ export type AuditAction =
   | 'findings.exported'
   | 'sbom.exported'
   | 'sbom.downloaded'
+  | 'secrets.exported'
   | 'user.login'
   | 'user.login_failed'
   | 'user.logout'

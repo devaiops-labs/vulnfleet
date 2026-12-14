@@ -7,6 +7,83 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-14
+
+Exposed secrets from the Trivy Operator: the credentials and keys found in the files of each
+image, across clusters, next to the vulnerabilities and the SBOM, with every value masked
+before it is stored.
+
+### Added
+
+- **Exposed Secrets area** ([ADR 0023](docs/adr/0023-exposed-secrets.md)), shown when the
+  feature is on: **Overview > Exposed Secrets** and the **Exposed Secrets** group of the side
+  menu open:
+  - **Overview**: counters (exposed secrets, distinct rules, images with secrets, workloads
+    without secrets out of those scanned, namespaces, clusters), the split by severity,
+    secrets by category, the most affected namespaces, the rules matched most, and the most
+    affected images, for all clusters or one cluster and namespace, with **Export PDF**;
+  - **Findings**: one row per secret (severity, rule, category, file, the matching line
+    **masked**, workload, image), with search, filters (cluster, namespace, severity,
+    category, rule), sorting, counters for the filters, and **Export CSV**;
+  - **Images**: the images with exposed secrets, by severity, rules, workloads, and last scan.
+- **Exposed secrets** tab on the image page (`/images/:id?tab=secrets`).
+- **PDF report** of the exposed secrets of a namespace (**Exposed Secrets overview > Export
+  PDF**, cluster and namespace required): cover with the Branding logo and the namespace as
+  the title, executive summary, images and workloads, every secret by image with the masked
+  line, and how the report is computed. No cluster name, product name, or links.
+  `GET /api/v1/secrets/report.pdf`, audited as `report.downloaded`.
+- Collector: reads `exposedsecretreports` (`aquasecurity.github.io`) after the SBOM reports.
+  **Secret values are masked before anything is written**: Trivy's mask is kept, a line
+  without it keeps only what comes before the first `=` or `:`, and any remaining run of key
+  material becomes `********`. The latest report per workload, namespace exclusions, the
+  sweep, and the access scopes apply as for vulnerabilities.
+- Exposed secret status per cluster (`AVAILABLE`, `UNAVAILABLE`, `FAILED`) and per sync run;
+  the area says which clusters have none and why.
+- API: `/api/v1/secrets/status`, `overview`, `filter-options`, `findings`, `findings/totals`,
+  `findings/export.csv` (audited `secrets.exported`), `images`, `images/:id`, and
+  `report.pdf`, all within the caller's access scope. The audit log filter has **Exposed
+  secret exports**.
+- Test connection checks `exposedsecretreports` (a 403 is a warning, not a failure).
+- Metric `vulnfleet_secret_syncs_total{cluster,status}`.
+- Configuration: `SECRETS_ENABLED` (default `true`); Helm `config.secrets.enabled`, validated
+  by `values.schema.json` and checked by `pnpm test:helm`.
+- **Quality**: unit tests for the parser and the masking, integration tests (Testcontainers)
+  for the sync and the API (scope, 404s, CSV, PDF, and that no secret value reaches the
+  database or any response), web tests, and end-to-end and kind tests with the real CRD.
+
+### Changed
+
+- RBAC for monitored clusters (`deploy/cluster-rbac/vulnfleet-reader.yaml` and the setup
+  script in Clusters > Add): the `vulnfleet-reader` ClusterRole also gets `get`, `list`, and
+  `watch` on `exposedsecretreports`. Still read-only, and no access to Kubernetes Secrets.
+- Side menu: **Overview** lists Vulnerabilities, SBOM, and Exposed Secrets; the new
+  **Exposed Secrets** group sits between SBOM and System.
+- A failure while reading exposed secret reports never fails the sync.
+- `SECURITY.md`: the supported version is 0.8.x.
+- Release workflow: the "Attest build provenance" steps are gone (they failed every release
+  with "No credentials found for registry ghcr.io"), and with them the `id-token` and
+  `attestations` permissions. Images still carry an SBOM and BuildKit build provenance;
+  `gh attestation verify` no longer applies to new releases.
+
+### Fixed
+
+- PDF reports: a long image reference (a registry host with a repository path and a tag) in
+  the "Most affected images" bars ran into the next row; the row now grows with its label.
+  Text that must stay on one line (cover, running header, tiles, legends) is cut with an
+  ellipsis to its width.
+- Group page: the Cluster and Namespace fields of a new grant are aligned again.
+
+### Upgrade notes
+
+- New database migration (`20261214120000_v0_8_exposed_secrets`), applied by the migration
+  Job as usual. It only adds tables, columns, and an enum.
+- **Re-apply the reader RBAC in every monitored cluster** to see their exposed secrets
+  (`kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml`, or the script in Clusters >
+  Add). Until then those clusters show "exposed secrets unavailable".
+- The Trivy Operator scans for secrets by default (`operator.exposedSecretScannerEnabled`);
+  if it is off, the area stays empty for that cluster.
+- To keep 0.7 behaviour, set `config.secrets.enabled: false` (or `SECRETS_ENABLED=false`).
+
 ## [0.7.0] - 2026-12-13
 
 SBOM reports from the Trivy Operator: which components, versions, and licenses run in each
@@ -535,7 +612,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.5.0...v0.6.0

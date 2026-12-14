@@ -19,6 +19,7 @@ const ACTIONS = [
   { value: 'suppression.', label: 'Suppressions' },
   { value: 'report.', label: 'Reports (email and PDF)' },
   { value: 'sbom.', label: 'SBOM exports and downloads' },
+  { value: 'secrets.', label: 'Exposed secret exports' },
 ];
 
 /** Details as "key: value" text. Values are rendered as text, never as HTML. */

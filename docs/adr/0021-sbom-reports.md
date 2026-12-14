@@ -80,3 +80,9 @@ the number of replicas of each image.
   vulnerability report, or match the same name in another ecosystem of the same image.
 - **Quality**: unit tests for the parser, integration tests (Testcontainers) for the sync and
   the API, web tests, end-to-end and kind tests with the real CRDs.
+
+## Update (0.8.0)
+
+Exposed secrets ([ADR 0023](0023-exposed-secrets.md)) follow this layout: **Overview >
+Exposed Secrets** and an **Exposed Secrets** group (Findings, Images) between SBOM and
+System, and a third tab on the image page.

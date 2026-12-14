@@ -144,6 +144,25 @@ function bottom(doc: Pdf): number {
   return doc.page.height - doc.page.margins.bottom;
 }
 
+/**
+ * Cuts `text` (already through pdfText) to one line of `width` points in the current font,
+ * ending in "..." when cut. PDFKit's own `lineBreak: false` still wraps a word longer than
+ * the width (an image reference, a long namespace), which drew over the next line.
+ */
+export function fitLine(doc: Pdf, text: string, width: number): string {
+  const room = Math.max(0, width - 1);
+  if (doc.widthOfString(text) <= room) return text;
+  const ellipsis = '...';
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (doc.widthOfString(`${text.slice(0, middle)}${ellipsis}`) <= room) low = middle;
+    else high = middle - 1;
+  }
+  return `${text.slice(0, low).trimEnd()}${ellipsis}`;
+}
+
 /** Starts a new page when less than `height` is left. */
 export function ensureSpace(doc: Pdf, height: number): void {
   if (doc.y + height > bottom(doc)) doc.addPage();
@@ -188,26 +207,26 @@ export function renderPdf(meta: PdfMeta, draw: (doc: Pdf) => void): Promise<Buff
       const top = doc.page.margins.top;
       doc.page.margins.top = 0;
       drawLogo(doc, brand.logo, left, 20, 20);
-      doc
-        .font('Helvetica')
-        .fontSize(8.5)
-        .fillColor(MUTED)
-        .text(pdfText(`${meta.title}  |  ${subject}`), left + width / 2, 26, {
+      doc.font('Helvetica').fontSize(8.5).fillColor(MUTED);
+      doc.text(
+        fitLine(doc, pdfText(`${meta.title}  |  ${subject}`), width / 2),
+        left + width / 2,
+        26,
+        {
           width: width / 2,
           align: 'right',
           lineBreak: false,
-        });
+        },
+      );
       doc.rect(left, 46, width, 1.5).fill(brand.accent);
       doc.page.margins.top = top;
     }
     // Below the bottom margin: lift it so the footer does not open a new page.
     const margin = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
+    doc.font('Helvetica').fontSize(8).fillColor(MUTED);
     doc
-      .font('Helvetica')
-      .fontSize(8)
-      .fillColor(MUTED)
-      .text(pdfText(meta.title), left, y, {
+      .text(fitLine(doc, pdfText(meta.title), width / 2), left, y, {
         width: width / 2,
         lineBreak: false,
       })
@@ -262,25 +281,22 @@ export function tiles(doc: Pdf, items: readonly Tile[], perRow = items.length): 
       const x = left + index * (width + gap);
       doc.roundedRect(x, y, width, height, 4).lineWidth(0.75).strokeColor(LINE).stroke();
       const value = typeof tile.value === 'number' ? n(tile.value) : tile.value;
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(16)
-        .fillColor(INK)
-        .text(pdfText(value), x + 9, y + 8, { width: width - 18, lineBreak: false });
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(INK);
+      doc.text(fitLine(doc, pdfText(value), width - 18), x + 9, y + 8, {
+        width: width - 18,
+        lineBreak: false,
+      });
       let labelX = x + 9;
       if (tile.mark) {
         doc.rect(labelX, y + 31, 6, 6).fill(tile.mark);
         labelX += 10;
       }
-      doc
-        .font('Helvetica')
-        .fontSize(8)
-        .fillColor(MUTED)
-        .text(pdfText(tile.label), labelX, y + 30, {
-          width: x + width - 9 - labelX,
-          lineBreak: false,
-          ellipsis: true,
-        });
+      const labelWidth = x + width - 9 - labelX;
+      doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+      doc.text(fitLine(doc, pdfText(tile.label), labelWidth), labelX, y + 30, {
+        width: labelWidth,
+        lineBreak: false,
+      });
     });
     doc.y = y + height + gap;
   }
@@ -313,7 +329,9 @@ export interface Bar {
 
 /**
  * Horizontal bars scaled to the largest value, with the value printed after each bar
- * (one series: no legend). Bars start at the same baseline and have rounded ends.
+ * (one series: no legend). Bars start at the same baseline and have rounded ends. A long
+ * label (an image reference) wraps, and its row grows to fit it: nothing is cut, nothing
+ * overlaps the next row.
  */
 export function bars(
   doc: Pdf,
@@ -326,19 +344,15 @@ export function bars(
   const valueWidth = 44;
   const barWidth = width - labelWidth - valueWidth - 8;
   const max = Math.max(1, ...items.map((item) => item.value));
-  const row = 16;
+  const minRow = 16;
   for (const item of items) {
+    const label = pdfText(item.label);
+    doc.font('Helvetica').fontSize(8.5);
+    const labelHeight = doc.heightOfString(label || ' ', { width: labelWidth - 6 });
+    const row = Math.max(minRow, Math.ceil(labelHeight) + 5);
     ensureSpace(doc, row);
     const y = doc.y;
-    doc
-      .font('Helvetica')
-      .fontSize(8.5)
-      .fillColor(INK)
-      .text(pdfText(item.label), x, y + 2, {
-        width: labelWidth - 6,
-        lineBreak: false,
-        ellipsis: true,
-      });
+    doc.fillColor(INK).text(label, x, y + 2, { width: labelWidth - 6 });
     const length = Math.max(2, (item.value / max) * barWidth);
     doc.rect(x + labelWidth, y + 3, barWidth, 8).fill(SUBTLE);
     doc
@@ -385,15 +399,12 @@ export function composition(doc: Pdf, items: readonly Bar[]): void {
     const cy = legendY + Math.floor(index / 3) * 14;
     doc.rect(cx, cy + 2, 7, 7).fill(item.color ?? SERIES[0]);
     const share = `${((item.value / total) * 100).toFixed(1)}%`;
-    doc
-      .font('Helvetica')
-      .fontSize(8.5)
-      .fillColor(INK)
-      .text(pdfText(`${item.label}  ${n(item.value)} (${share})`), cx + 11, cy, {
-        width: column - 14,
-        lineBreak: false,
-        ellipsis: true,
-      });
+    doc.font('Helvetica').fontSize(8.5).fillColor(INK);
+    const legend = pdfText(`${item.label}  ${n(item.value)} (${share})`);
+    doc.text(fitLine(doc, legend, column - 14), cx + 11, cy, {
+      width: column - 14,
+      lineBreak: false,
+    });
   });
   doc.y = legendY + Math.ceil(items.length / 3) * 14 + 6;
   doc.x = left;
@@ -582,27 +593,22 @@ export function coverPage(doc: Pdf, brand: PdfBrand, options: CoverOptions): voi
   doc.rect(0, 0, 14, doc.page.height).fill(brand.accent);
   drawLogo(doc, brand.logo, left, 36, 36);
   if (brand.tagline) {
-    doc
-      .font('Helvetica')
-      .fontSize(9)
-      .fillColor(MUTED)
-      .text(pdfText(brand.tagline), left, 50, { width, align: 'right', lineBreak: false });
+    doc.font('Helvetica').fontSize(9).fillColor(MUTED);
+    doc.text(fitLine(doc, pdfText(brand.tagline), width), left, 50, {
+      width,
+      align: 'right',
+      lineBreak: false,
+    });
   }
   doc
     .font('Helvetica-Bold')
     .fontSize(11)
     .fillColor(brand.accent)
     .text(pdfText(options.kicker), left, 130, { characterSpacing: 1.5, lineBreak: false });
-  doc
-    .font('Helvetica-Bold')
-    .fontSize(40)
-    .fillColor(INK)
-    .text(pdfText(options.title), left, 150, { width, lineBreak: false, ellipsis: true });
-  doc
-    .font('Helvetica')
-    .fontSize(13)
-    .fillColor(MUTED)
-    .text(pdfText(options.subtitle), left, 202, { width, lineBreak: false, ellipsis: true });
+  doc.font('Helvetica-Bold').fontSize(40).fillColor(INK);
+  doc.text(fitLine(doc, pdfText(options.title), width), left, 150, { width, lineBreak: false });
+  doc.font('Helvetica').fontSize(13).fillColor(MUTED);
+  doc.text(fitLine(doc, pdfText(options.subtitle), width), left, 202, { width, lineBreak: false });
   doc.rect(left, 236, width, 0.75).fill(LINE);
 
   doc.font('Helvetica-Bold').fontSize(10).fillColor(INK).text('Document', left, 256, {
@@ -613,26 +619,30 @@ export function coverPage(doc: Pdf, brand: PdfBrand, options: CoverOptions): voi
   options.facts.forEach(([label, value], index) => {
     const x = index < perColumn ? left : left + width / 2 + 20;
     const y = 276 + (index % perColumn) * 17;
-    doc.font('Helvetica').fontSize(9.5).fillColor(MUTED).text(pdfText(label), x, y, {
-      width: 90,
-      lineBreak: false,
-    });
     doc
       .font('Helvetica')
       .fontSize(9.5)
-      .fillColor(INK)
-      .text(pdfText(value), x + 90, y, { width: column - 90, lineBreak: false, ellipsis: true });
+      .fillColor(MUTED)
+      .text(fitLine(doc, pdfText(label), 88), x, y, {
+        width: 90,
+        lineBreak: false,
+      });
+    doc.font('Helvetica').fontSize(9.5).fillColor(INK);
+    doc.text(fitLine(doc, pdfText(value), column - 90), x + 90, y, {
+      width: column - 90,
+      lineBreak: false,
+    });
   });
 
   // Below the bottom margin: lift it so the note does not open a new page.
   const bottomMargin = doc.page.margins.bottom;
   doc.page.margins.bottom = 0;
   doc.rect(left, doc.page.height - 66, width, 0.75).fill(LINE);
-  doc
-    .font('Helvetica')
-    .fontSize(8)
-    .fillColor(MUTED)
-    .text(pdfText(options.note), left, doc.page.height - 56, { width, lineBreak: false });
+  doc.font('Helvetica').fontSize(8).fillColor(MUTED);
+  doc.text(fitLine(doc, pdfText(options.note), width), left, doc.page.height - 56, {
+    width,
+    lineBreak: false,
+  });
   doc.page.margins.bottom = bottomMargin;
 }
 

@@ -50,6 +50,10 @@ export class ClustersRepository {
       | 'sbomError'
       | 'sbomSyncedAt'
       | 'sbomReportCount'
+      | 'secretStatus'
+      | 'secretError'
+      | 'secretSyncedAt'
+      | 'secretReportCount'
     > &
       EncryptedToken,
   ): Promise<ClusterRecord> {

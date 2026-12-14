@@ -11,12 +11,18 @@ import {
   type VulnerabilityPolicy,
 } from '../settings/vulnerability-policy.js';
 import { ClusterClientFactory } from './cluster-client.factory.js';
+import { parseExposedSecretReport, type NormalizedSecretReport } from './exposed-secret-report.js';
 import { parseSbomReport, type NormalizedSbomReport } from './sbom-report.js';
 import {
   emptySbomCounters,
   SbomSyncRepository,
   type SbomCounters,
 } from './sbom-sync.repository.js';
+import {
+  emptySecretCounters,
+  SecretSyncRepository,
+  type SecretCounters,
+} from './secret-sync.repository.js';
 import { reportKeyOf, SyncRepository, type RunCounters } from './sync.repository.js';
 import {
   parseTrivyReport,
@@ -38,6 +44,12 @@ export interface SbomOutcome {
   counters: SbomCounters;
 }
 
+export interface SecretOutcome {
+  status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED';
+  error: string | null;
+  counters: SecretCounters;
+}
+
 export interface SyncOutcome {
   runId: string;
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED';
@@ -45,6 +57,8 @@ export interface SyncOutcome {
   errorMessage: string | null;
   /** Absent when SBOM is disabled or the vulnerability listing failed. */
   sbom?: SbomOutcome;
+  /** Absent when exposed secrets are disabled or the vulnerability listing failed. */
+  secrets?: SecretOutcome;
 }
 
 /** Turns any failure into a message that is safe to store and display. */
@@ -67,8 +81,19 @@ const SBOM_RESOURCES: readonly { resource: SbomResource; optional: boolean }[] =
   { resource: 'clustersbomreports', optional: true },
 ];
 
-/** The SBOM resources cannot be listed: missing RBAC (403) or CRD (404). */
-class SbomUnavailableError extends Error {}
+/** The resources of a report stage cannot be listed: missing RBAC (403) or CRD (404). */
+class StageUnavailableError extends Error {}
+
+/** How a report stage (SBOM, exposed secrets) lists one resource. */
+interface StageListing {
+  resource: SbomResource | 'exposedsecretreports';
+  optional: boolean;
+  pageSize: number;
+  /** Reason stored when the resource does not exist (HTTP 404). */
+  notFound: string;
+  /** Stores one page; returns whether an invalid item could not be identified. */
+  processPage: (items: readonly unknown[]) => Promise<{ unidentifiedSkips: boolean }>;
+}
 
 /**
  * Full sync of one cluster: paginated listing, idempotent upserts, and removal of
@@ -85,6 +110,7 @@ export class ClusterSyncService {
     @Inject(MetricsService) private readonly metrics: MetricsService,
     @Inject(PolicyRepository) private readonly policies: PolicyRepository,
     @Inject(SbomSyncRepository) private readonly sbom: SbomSyncRepository,
+    @Inject(SecretSyncRepository) private readonly secrets: SecretSyncRepository,
   ) {}
 
   /**
@@ -96,6 +122,7 @@ export class ClusterSyncService {
     const changed = await this.repository.applyPolicy(clusterId, policy);
     // Namespace exclusions apply to SBOM reports too (docs/adr/0018, docs/adr/0021).
     await this.sbom.applyState(clusterId, excludedNamespacesOf(policy, clusterId));
+    await this.secrets.applyState(clusterId, excludedNamespacesOf(policy, clusterId));
     await this.repository.refreshDailySnapshot(clusterId, new Date().toISOString().slice(0, 10));
     this.logger.log(
       { clusterId, fingerprint: policy.fingerprint, findingsChanged: changed },
@@ -130,6 +157,7 @@ export class ClusterSyncService {
     let status: SyncOutcome['status'];
     let errorMessage: string | null = null;
     let sbom: SbomOutcome | undefined;
+    let secrets: SecretOutcome | undefined;
     try {
       const policy = await this.policies.current();
       client = this.clients.create(credentials);
@@ -163,6 +191,9 @@ export class ClusterSyncService {
       }
       // Separate stage: whatever happens here, the vulnerability data above stays as synced.
       if (this.env.SBOM_ENABLED) sbom = await this.syncSbom(client, clusterId, runId, log, signal);
+      if (this.env.SECRETS_ENABLED) {
+        secrets = await this.syncSecrets(client, clusterId, runId, log, signal);
+      }
     } catch (error) {
       status = 'FAILED';
       errorMessage = describeSyncError(error);
@@ -200,6 +231,14 @@ export class ClusterSyncService {
         });
       this.metrics.recordSbomSync(credentials.name, sbom.status);
     }
+    if (secrets) {
+      await this.secrets
+        .finish(clusterId, runId, { ...secrets, at: finishedAt })
+        .catch((error: unknown) => {
+          this.logger.error({ ...log, err: error }, 'Storing the exposed secret outcome failed');
+        });
+      this.metrics.recordSecretSync(credentials.name, secrets.status);
+    }
     this.metrics.recordSync({
       cluster: credentials.name,
       status,
@@ -213,10 +252,18 @@ export class ClusterSyncService {
         durationMs: finishedAt.getTime() - startedAt.getTime(),
         ...counters,
         ...(sbom ? { sbomStatus: sbom.status, sbomReports: sbom.counters.seen } : {}),
+        ...(secrets ? { secretStatus: secrets.status, secretReports: secrets.counters.seen } : {}),
       },
       'Sync finished',
     );
-    return { runId, status, counters, errorMessage, ...(sbom ? { sbom } : {}) };
+    return {
+      runId,
+      status,
+      counters,
+      errorMessage,
+      ...(sbom ? { sbom } : {}),
+      ...(secrets ? { secrets } : {}),
+    };
   }
 
   /**
@@ -237,14 +284,17 @@ export class ClusterSyncService {
       const excluded = excludedNamespacesOf(policy, clusterId);
       let unidentifiedSkips = false;
       for (const { resource, optional } of SBOM_RESOURCES) {
-        const result = await this.listSbomResource(
+        const result = await this.listStageResource(
           client,
-          resource,
-          optional,
-          clusterId,
-          runId,
+          {
+            resource,
+            optional,
+            pageSize: this.env.SYNC_SBOM_PAGE_SIZE,
+            notFound: `The ${resource} resource was not found (SBOM generation off or an old Trivy Operator)`,
+            processPage: (items) =>
+              this.processSbomPage(items, resource, clusterId, runId, counters, excluded),
+          },
           counters,
-          excluded,
           signal,
         );
         unidentifiedSkips ||= result.unidentifiedSkips;
@@ -262,7 +312,7 @@ export class ClusterSyncService {
           : null;
       return { status: 'AVAILABLE', error, counters };
     } catch (error) {
-      if (error instanceof SbomUnavailableError) {
+      if (error instanceof StageUnavailableError) {
         this.logger.warn({ ...log, reason: error.message }, 'SBOM reports unavailable');
         return { status: 'UNAVAILABLE', error: error.message, counters };
       }
@@ -281,16 +331,90 @@ export class ClusterSyncService {
     }
   }
 
-  private async listSbomResource(
+  /**
+   * Exposed secret stage (docs/adr/0023): lists ExposedSecretReports after the SBOMs and
+   * never throws, like the SBOM stage. 403/404 make exposed secrets unavailable for the
+   * cluster; any other failure keeps the reports of the previous sync (nothing is swept).
+   * Secret values are masked by the parser before anything is stored or logged.
+   */
+  private async syncSecrets(
     client: ClusterClient,
-    resource: SbomResource,
-    optional: boolean,
     clusterId: string,
     runId: string,
-    counters: SbomCounters,
-    excluded: readonly string[],
+    log: Record<string, string>,
+    signal: AbortSignal | undefined,
+  ): Promise<SecretOutcome> {
+    const counters = emptySecretCounters();
+    try {
+      const policy = await this.policies.current();
+      const excluded = excludedNamespacesOf(policy, clusterId);
+      const { unidentifiedSkips } = await this.listStageResource(
+        client,
+        {
+          resource: 'exposedsecretreports',
+          optional: false,
+          pageSize: this.env.SYNC_PAGE_SIZE,
+          notFound:
+            'The exposedsecretreports resource was not found (secret scanning off or an old Trivy Operator)',
+          processPage: (items) =>
+            this.processSecretPage(items, clusterId, runId, counters, excluded),
+        },
+        counters,
+        signal,
+      );
+      if (unidentifiedSkips) {
+        this.logger.warn(
+          log,
+          'Exposed secret removal skipped: some invalid reports could not be identified',
+        );
+      } else {
+        counters.deleted = await this.secrets.sweep(clusterId, runId);
+      }
+      await this.secrets.applyState(clusterId, excluded);
+      const error =
+        counters.skipped > 0
+          ? `${String(counters.skipped)} exposed secret report(s) skipped due to validation errors`
+          : null;
+      return { status: 'AVAILABLE', error, counters };
+    } catch (error) {
+      if (error instanceof StageUnavailableError) {
+        this.logger.warn({ ...log, reason: error.message }, 'Exposed secret reports unavailable');
+        return { status: 'UNAVAILABLE', error: error.message, counters };
+      }
+      const message = describeSyncError(error);
+      if (error instanceof ClusterApiError || error instanceof SyncAbortedError) {
+        this.logger.warn(
+          { ...log, reason: message },
+          'Exposed secret sync failed; previous reports kept',
+        );
+      } else {
+        this.logger.error(
+          { ...log, err: error },
+          'Exposed secret sync failed; previous reports kept',
+        );
+      }
+      await this.policies
+        .current()
+        .then((policy) =>
+          this.secrets.applyState(clusterId, excludedNamespacesOf(policy, clusterId)),
+        )
+        .catch(() => undefined);
+      return { status: 'FAILED', error: message, counters };
+    }
+  }
+
+  /**
+   * Lists one resource of a report stage page by page. 404 and 403 skip an optional resource
+   * and make a required one unavailable (StageUnavailableError); an expired continue token
+   * restarts the listing once; anything else is thrown.
+   */
+  private async listStageResource(
+    client: ClusterClient,
+    listing: StageListing,
+    counters: { pages: number },
     signal: AbortSignal | undefined,
   ): Promise<{ unidentifiedSkips: boolean }> {
+    const { resource, optional } = listing;
     let continueToken: string | undefined;
     let restarted = false;
     let unidentifiedSkips = false;
@@ -298,19 +422,15 @@ export class ClusterSyncService {
       if (signal?.aborted) throw new SyncAbortedError();
       let page;
       try {
-        page = await client.listPage(resource, this.env.SYNC_SBOM_PAGE_SIZE, continueToken);
+        page = await client.listPage(resource, listing.pageSize, continueToken);
       } catch (error) {
         const clusterError = toClusterApiError(error);
         if ((clusterError.status === 404 || clusterError.status === 403) && optional) {
           return { unidentifiedSkips };
         }
-        if (clusterError.status === 404) {
-          throw new SbomUnavailableError(
-            `The ${resource} resource was not found (SBOM generation off or an old Trivy Operator)`,
-          );
-        }
+        if (clusterError.status === 404) throw new StageUnavailableError(listing.notFound);
         if (clusterError.status === 403) {
-          throw new SbomUnavailableError(
+          throw new StageUnavailableError(
             `Listing ${resource} is forbidden: apply the current vulnfleet-reader RBAC`,
           );
         }
@@ -322,18 +442,72 @@ export class ClusterSyncService {
         throw clusterError;
       }
       counters.pages += 1;
-      const result = await this.processSbomPage(
-        page.items,
-        resource,
-        clusterId,
-        runId,
-        counters,
-        excluded,
-      );
+      const result = await listing.processPage(page.items);
       unidentifiedSkips ||= result.unidentifiedSkips;
       continueToken = page.continueToken;
       if (!continueToken) return { unidentifiedSkips };
     }
+  }
+
+  private async processSecretPage(
+    items: readonly unknown[],
+    clusterId: string,
+    runId: string,
+    counters: SecretCounters,
+    excluded: readonly string[],
+  ): Promise<{ unidentifiedSkips: boolean }> {
+    const now = new Date();
+    const valid: NormalizedSecretReport[] = [];
+    const invalidKeys: ReportKey[] = [];
+    let unidentifiedSkips = false;
+    for (const item of items) {
+      counters.seen += 1;
+      const parsed = parseExposedSecretReport(item);
+      if (parsed.ok) {
+        valid.push(parsed.report);
+        const { droppedSecrets, unknownSeverities } = parsed.report;
+        if (droppedSecrets > 0 || unknownSeverities > 0) {
+          this.logger.warn(
+            {
+              clusterId,
+              report: reportKeyOf(parsed.report.namespace, parsed.report.name),
+              droppedSecrets,
+              unknownSeverities,
+            },
+            'Exposed secrets over the limit dropped or stored with severity UNKNOWN',
+          );
+        }
+        continue;
+      }
+      counters.skipped += 1;
+      if (parsed.key) invalidKeys.push(parsed.key);
+      else unidentifiedSkips = true;
+      // Issues carry paths and codes only, never a value of the report.
+      this.logger.warn(
+        {
+          clusterId,
+          resource: 'exposedsecretreports',
+          report: parsed.key ? reportKeyOf(parsed.key.namespace, parsed.key.name) : '(unknown)',
+          issues: parsed.issues,
+        },
+        'Invalid exposed secret report skipped',
+      );
+    }
+    await this.secrets.markSeenByKeys(clusterId, invalidKeys, runId, now);
+    const existing = await this.secrets.findHashes(clusterId, valid);
+    const unchangedIds: string[] = [];
+    for (const report of valid) {
+      const current = existing.get(reportKeyOf(report.namespace, report.name));
+      if (current?.contentHash === report.contentHash) {
+        unchangedIds.push(current.id);
+        continue;
+      }
+      await this.secrets.writeReport(clusterId, runId, report, now, excluded);
+      counters.written += 1;
+    }
+    await this.secrets.markSeen(unchangedIds, runId, now);
+    counters.unchanged += unchangedIds.length;
+    return { unidentifiedSkips };
   }
 
   private async processSbomPage(

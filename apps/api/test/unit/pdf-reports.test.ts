@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { FindingDto, SbomComponentDto, SbomImageDto, SbomOverview } from '@vulnfleet/shared';
-import { pdfText as printable } from '../../src/common/pdf.js';
+import PDFDocument from 'pdfkit';
+import { bars, fitLine, pdfText as printable } from '../../src/common/pdf.js';
 import { renderFindingsReportPdf } from '../../src/email/findings-report-pdf.js';
 import { makePng } from '../helpers/images.js';
 import type { FindingsReportContent } from '../../src/email/findings-report-template.js';
@@ -77,7 +78,12 @@ function content(overrides: Partial<FindingsReportContent> = {}): FindingsReport
       ...Array.from({ length: 49 }, () => finding()),
     ],
     topImages: [
-      { label: 'registry.example.com/acme/payments-api:1.4.2', findings: 90 },
+      {
+        // Long enough to wrap: its row must grow instead of running into the next one.
+        label:
+          '123456789012.dkr.ecr.eu-central-1.amazonaws.com/example-docker-repository/payments-api-production:1.4.2',
+        findings: 90,
+      },
       { label: 'registry.example.com/acme/payments-worker:1.4.2', findings: 30 },
     ],
     topPackages: [
@@ -225,6 +231,34 @@ describe('PDF text', () => {
     expect(printable('a\u0000b\tc')).toBe('ab c');
     expect(printable('ŝ → 漢')).toBe('s ? ?');
     expect(printable(null)).toBe('');
+  });
+
+  const longImage =
+    '123456789012.dkr.ecr.eu-central-1.amazonaws.com/example-docker-repository/example-api-production:1.0.5';
+
+  it('cuts one-line text to its width, with an ellipsis', () => {
+    const doc = new PDFDocument({ size: 'A4' });
+    doc.font('Helvetica').fontSize(9);
+    expect(fitLine(doc, 'short', 200)).toBe('short');
+    const cut = fitLine(doc, longImage, 120);
+    expect(cut.endsWith('...')).toBe(true);
+    expect(longImage.startsWith(cut.slice(0, -3))).toBe(true);
+    expect(doc.widthOfString(cut)).toBeLessThanOrEqual(120);
+    doc.end();
+  });
+
+  it('grows a bar row to fit a label that wraps, so rows never overlap', () => {
+    const doc = new PDFDocument({ size: 'A4' });
+    const before = doc.y;
+    bars(doc, [{ label: longImage, value: 1 }], { labelWidth: 330 });
+    // The row (less the 6 points after the chart) holds two lines from its 2-point inset.
+    const row = doc.y - before - 6;
+    doc.font('Helvetica').fontSize(8.5);
+    expect(doc.heightOfString(longImage, { width: 324 })).toBeGreaterThan(
+      doc.currentLineHeight(true),
+    );
+    expect(row).toBeGreaterThanOrEqual(2 + doc.heightOfString(longImage, { width: 324 }));
+    doc.end();
   });
 });
 

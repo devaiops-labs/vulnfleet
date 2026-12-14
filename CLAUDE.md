@@ -56,7 +56,7 @@ e2e/          # Playwright end-to-end tests
 docker-compose.yml
 ```
 
-Organize the backend by domain: `clusters`, `sync`, `reports`, `sbom`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`, `email`. Controllers never access Prisma directly.
+Organize the backend by domain: `clusters`, `sync`, `reports`, `sbom`, `secrets`, `auth`, `sso`, `users`, `groups`, `access`, `audit`, `branding`, `settings`, `email`. Controllers never access Prisma directly.
 
 ## Commands
 
@@ -100,6 +100,7 @@ CRDs, group `aquasecurity.github.io`, version `v1alpha1`:
 - `vulnerabilityreports` (namespaced)
 - `clustervulnerabilityreports` (cluster-scoped; treat a missing CRD or an empty list as normal)
 - `sbomreports` and `clustersbomreports` (CycloneDX in `report.components`; `docs/adr/0021`), listed in a separate stage after the vulnerability reports, with `SYNC_SBOM_PAGE_SIZE` (10 by default). 403 or 404 makes SBOM "unavailable" for the cluster; any other error keeps the previous SBOMs. The SBOM stage never changes the sync status. `SBOM_ENABLED=false` turns it off.
+- `exposedsecretreports` (namespaced only; `docs/adr/0023`), listed in a stage after the SBOM reports with `SYNC_PAGE_SIZE`; same unavailable/failed rules as SBOM, never changes the sync status; `SECRETS_ENABLED=false` turns it off. **Secret values never leave the collector**: `match` is stored only after `maskSecretMatch()` (`sync/exposed-secret-report.ts`); validation issues are logged with path and code only. Never store, log, return, export, print, or audit an unmasked `match`.
 
 Useful labels: `trivy-operator.resource.kind`, `trivy-operator.resource.name`, `trivy-operator.resource.namespace`, `trivy-operator.container.name`.
 
@@ -125,7 +126,7 @@ Rules:
 ## Cluster credentials
 
 - Each cluster is registered with a name, API URL, CA certificate, and ServiceAccount token.
-- The ClusterRole contains only `get`, `list`, and `watch` on the two CRDs above. No access to Secrets, Pods, or any other resource.
+- The ClusterRole contains only `get`, `list`, and `watch` on the report CRDs above. No access to Kubernetes Secrets, Pods, or any other resource.
 - `deploy/cluster-rbac/` provides the Namespace, ServiceAccount, ClusterRole, ClusterRoleBinding, and a Secret of type `kubernetes.io/service-account-token`, with extraction and rotation instructions. The Register cluster form generates the same objects as a bash script (`apps/web/src/features/admin/cluster-setup-script.ts`); a web test fails if the two drift apart, so change both together.
 - Tokens are encrypted in the database with AES-256-GCM, a unique IV per record, and a key from an environment variable, with a key version identifier to allow rotation.
 - The token is write-only: never returned by the API, never present in logs, errors, or audit records.
@@ -181,8 +182,9 @@ Both:
 ## PDF reports
 
 - PDFs are built by the api with PDFKit (`apps/api/src/common/pdf.ts`, `docs/adr/0022`), in memory, with the standard PDF fonts only: no font files, no headless browser, no temporary files. Every string goes through `pdfText()` (Latin-1). No links in PDFs.
-- Both PDFs are reports about the project, the namespace (cluster and namespace required): no cluster name, no product name, no contents page. Shared layout in `pdf.ts`: `coverPage()` (Branding logo, kicker, namespace as title, facts in two columns), `chapter()` (numbered, new page, bookmark), and `renderPdf` `running` (logo, title, and namespace on every page after the cover; page numbers in the footer). The logo comes from `BrandingService.pdfLogo()` (light logo, else dark; PNG/JPEG only, else the built-in mark drawn as vectors).
+- Every PDF is a report about the project, the namespace (cluster and namespace required): no cluster name, no product name, no contents page. Shared layout in `pdf.ts`: `coverPage()` (Branding logo, kicker, namespace as title, facts in two columns), `chapter()` (numbered, new page, bookmark), and `renderPdf` `running` (logo, title, and namespace on every page after the cover; page numbers in the footer). The logo comes from `BrandingService.pdfLogo()` (light logo, else dark; PNG/JPEG only, else the built-in mark drawn as vectors).
 - The findings PDF (`findings-report-pdf.ts`) reuses `FindingsReportService.collect()` with the email report: same scope check (404), same content, no email needed, bounded by `EXPORT_MAX_ROWS`. The SBOM PDF (`SbomService.reportPdf()`, `sbom-report-pdf.ts`) is the complete SBOM of the namespace: every image, workload (`SbomRepository.workloads()`), license, and component, read with `exportComponents()`; scope check 404, `EXPORT_MAX_ROWS` 422.
+- The exposed secrets PDF (`SecretsService.reportPdf()`, `secrets/secret-report-pdf.ts`) lists every secret of the namespace by image with the masked line only; scope check 404, `EXPORT_MAX_ROWS` 422. Exposed secrets are never emailed. Audit details never use a key that names a secret (the audit service redacts it): say `findings`.
 - Every download is audited as `report.downloaded` before the response ends. Tests read the text back with `test/helpers/pdf-text.ts`.
 
 ## Authorization
@@ -203,7 +205,7 @@ Rules (mandatory):
 - It applies to lists, details, totals, charts, trends, search, filter options, and exports. A total must never include out-of-scope data.
 - An out-of-scope resource returns 404.
 - Every new endpoint that returns data needs a test proving that a user without grants sees nothing and a user with partial grants sees only their part.
-- Audit: logins, changes to clusters, groups, members, grants, roles, branding, single sign-on, email settings, vulnerability settings, suppressions, and namespace exclusions, exports, and emailed reports.
+- Audit: logins, changes to clusters, groups, members, grants, roles, branding, single sign-on, email settings, vulnerability settings, suppressions, and namespace exclusions, exports (including `secrets.exported`), PDF downloads, and emailed reports.
 - Grants are read from the database on every request (no cache), so revoking access applies at the next request (`docs/adr/0011`).
 
 ## API
@@ -223,8 +225,9 @@ Screens:
 - Vulnerability list with filters (severity, fix available, package, image) and CSV export
 - Findings of one namespace of one cluster (both required) emailed as a vulnerability report in the message body (layout of the PDF, Branding logo inline, the 50 most severe, plain-text alternative, full CSV attached), when email is configured (`docs/adr/0019`), or downloaded as a PDF vulnerability report (`GET /findings/report.pdf`, `docs/adr/0022`), without email
 - SBOM overview: counters, license coverage, components by type (one bar in parts, fixed color per CycloneDX type from `SBOM_TYPE_ORDER` and `--series-*`), ecosystem and license bars, most used components, largest images, and Export PDF of the complete namespace SBOM (`GET /sbom/report.pdf`), enabled only with a cluster and a namespace selected
+- Exposed Secrets overview (`/secrets`): counters, severity share (every severity, not the counted ones), categories, most affected namespaces, rules matched most, most affected images, and Export PDF (`GET /secrets/report.pdf`), enabled only with a cluster and a namespace selected; Findings (`/secrets/findings`, masked line, counters from `/secrets/findings/totals`, CSV) and Images (`/secrets/images`)
 - Vulnerabilities and Images pages show counters for the filters in use (`/vulnerabilities/totals`, `/images/totals`), never computed from one page
-- Navigation is a side menu (`components/sidebar.tsx`, `NAV_GROUPS`; `docs/adr/0021`): Overview (one overview per report type: Vulnerabilities `/`, SBOM `/sbom`), then one expandable group per report type, Vulnerabilities (Findings, Vulnerabilities, Images) and SBOM (Components, Images), then System. A new report type (Config, Audit...) adds its overview to the Overview group and a group of its own, never a top-bar item. Groups are buttons with `aria-expanded`; the group of the current page starts expanded. The arrow at the bottom collapses it to icons (`localStorage` `vulnfleet.sideMenu`); a group icon expands it again. Below `lg` the menu is a drawer. The SBOM group and Overview > SBOM are hidden when `/api/v1/sbom/status` says SBOM is disabled. The image page (`/images/:id`) has Vulnerabilities and SBOM tabs (`?tab=sbom`); a component's "CVE?" column links to the findings of that package in that image. Clusters without SBOM access show "SBOM unavailable".
+- Navigation is a side menu (`components/sidebar.tsx`, `NAV_GROUPS`; `docs/adr/0021`): Overview (one overview per report type: Vulnerabilities `/`, SBOM `/sbom`, Exposed Secrets `/secrets`), then one expandable group per report type, Vulnerabilities (Findings, Vulnerabilities, Images), SBOM (Components, Images), and Exposed Secrets (Findings, Images), then System. A new report type (Config, Audit...) adds its overview to the Overview group and a group of its own, never a top-bar item. Groups are buttons with `aria-expanded`; the group of the current page starts expanded. The arrow at the bottom collapses it to icons (`localStorage` `vulnfleet.sideMenu`); a group icon expands it again. Below `lg` the menu is a drawer. The SBOM group and Overview > SBOM are hidden when `/api/v1/sbom/status` says SBOM is disabled, and the Exposed Secrets ones when `/api/v1/secrets/status` says so. The image page (`/images/:id`) has Vulnerabilities, SBOM, and Exposed secrets tabs (`?tab=sbom`, `?tab=secrets`); a component's "CVE?" column links to the findings of that package in that image. Clusters without SBOM access show "SBOM unavailable", and without exposed secret access "exposed secrets unavailable".
 - System (platform admins only; a group of the side menu, no menu of its own): Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels, Suppressions with Vulnerabilities and Namespaces tabs, Single sign on, Email). Routes live under `/system`; `/admin/...` redirects there.
 
 Rules:
@@ -234,7 +237,7 @@ Rules:
 - The signed-in user (`useCurrentUser`) is `null` when nobody is signed in, never an error. A 401 from any request while signed in ends the session in the browser (`query-client.ts`); do not add another redirect on 401 elsewhere.
 - Always distinguish "occurrences" from "unique CVEs" in labels and queries.
 - Severity is never conveyed by color alone. Support light and dark themes.
-- Show only counted severities (`useCountedSeverities()`) in tiles, legends, columns, charts, and filters.
+- Show only counted severities (`useCountedSeverities()`) in tiles, legends, columns, charts, and filters. The Exposed Secrets area is the exception: it shows every severity (`features/secrets/severity.ts`), and suppressions do not apply to secrets.
 - Links coming from reports are untrusted data: accept only `http` and `https`, with `rel="noopener noreferrer"`. Never use `dangerouslySetInnerHTML`.
 - CSV export must neutralize formulas (cells starting with `=`, `+`, `-`, `@`, tab, or CR).
 

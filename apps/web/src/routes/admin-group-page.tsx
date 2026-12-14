@@ -253,8 +253,10 @@ function Grants({ group }: { group: GroupDetailDto }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
+        {/* Top-aligned: the Namespace hint below its input must not push its label up. The
+            button skips the label row (20px line + 6px gap) to line up with the controls. */}
         <form
-          className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
           onSubmit={submit}
           aria-label="New grant"
         >
@@ -296,7 +298,11 @@ function Grants({ group }: { group: GroupDetailDto }) {
               <option key={name} value={name} />
             ))}
           </datalist>
-          <Button type="submit" disabled={add.isPending || clusterId === ''} className="sm:mb-5">
+          <Button
+            type="submit"
+            disabled={add.isPending || clusterId === ''}
+            className="sm:mt-[26px]"
+          >
             Add grant
           </Button>
         </form>

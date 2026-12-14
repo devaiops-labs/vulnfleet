@@ -56,6 +56,12 @@ config:
   # listed and the SBOM area is hidden; stored SBOMs are kept.
   sbom:
     enabled: true
+  # Exposed secret reports of the Trivy Operator (ExposedSecretReport): listed by the
+  # collector and shown, masked, in the Exposed Secrets area. The monitored clusters need list
+  # access to exposedsecretreports (deploy/cluster-rbac). Off: nothing is listed and the
+  # area is hidden; stored reports are kept.
+  secrets:
+    enabled: true
   sync:
     concurrency: 4
     pageSize: 100

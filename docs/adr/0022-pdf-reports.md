@@ -83,3 +83,10 @@ composition of a namespace ([ADR 0021](0021-sbom-reports.md)), without email for
   of a large namespace has many pages (one section per image).
 - **Quality**: unit tests read the text back from the generated PDFs; integration tests
   cover scope, filters, audit, and headers; web and end-to-end tests cover the buttons.
+
+## Update (0.8.0)
+
+A third report, the exposed secrets of a namespace (`GET /api/v1/secrets/report.pdf`,
+`secret-report-pdf.ts`, [ADR 0023](0023-exposed-secrets.md)), uses the same layout and rules:
+cluster and namespace required, scope check 404, `EXPORT_MAX_ROWS` 422, audited as
+`report.downloaded`. It prints the masked line of each secret, never a value.

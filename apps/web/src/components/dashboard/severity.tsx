@@ -145,8 +145,18 @@ export function formatShare(part: number, total: number): string {
  * The tall segmented bar (28px): one block per severity, its share printed inside when
  * the block is wide enough. The legend below names every part and carries the numbers.
  */
-export function SeverityShareBar({ counts }: { counts: SeverityCounts }) {
-  const counted = useCountedSeverities();
+export function SeverityShareBar({
+  counts,
+  severities,
+  emptyLabel = 'No vulnerabilities',
+}: {
+  counts: SeverityCounts;
+  /** Severities to show; the counted severities of the vulnerability settings by default. */
+  severities?: readonly Severity[];
+  emptyLabel?: string;
+}) {
+  const countedSeverities = useCountedSeverities();
+  const counted = severities ?? countedSeverities;
   const total = severityTotal(counts);
   const present = counted.filter((severity) => counts[severity] > 0);
   const summary = counted
@@ -158,7 +168,7 @@ export function SeverityShareBar({ counts }: { counts: SeverityCounts }) {
     <div className="flex flex-col gap-2.5">
       <div
         role="img"
-        aria-label={total === 0 ? 'No vulnerabilities' : summary}
+        aria-label={total === 0 ? emptyLabel : summary}
         className="flex h-7 w-full gap-[2px] overflow-hidden rounded-[4px] bg-muted"
       >
         {present.map((severity) => {

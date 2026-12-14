@@ -43,6 +43,10 @@ export class ConnectionTestService {
           checks.push(await this.check(client, 'sbomreports', true));
           checks.push(await this.check(client, 'clustersbomreports', true));
         }
+        if (this.env.SECRETS_ENABLED) {
+          // Optional: without it only the Exposed Secrets area is unavailable (docs/adr/0023).
+          checks.push(await this.check(client, 'exposedsecretreports', true));
+        }
       }
     } finally {
       await client?.close();
@@ -81,6 +85,13 @@ export class ConnectionTestService {
           name: `list ${resource}`,
           ok: true,
           message: 'Forbidden: SBOM reports will be unavailable (apply the current RBAC)',
+        };
+      }
+      if (optional && clusterError.status === 403 && resource === 'exposedsecretreports') {
+        return {
+          name: `list ${resource}`,
+          ok: true,
+          message: 'Forbidden: exposed secrets will be unavailable (apply the current RBAC)',
         };
       }
       return { name: `list ${resource}`, ok: false, message: clusterError.message };

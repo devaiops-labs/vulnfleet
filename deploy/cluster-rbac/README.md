@@ -3,22 +3,25 @@
 Apply [`vulnfleet-reader.yaml`](vulnfleet-reader.yaml) to **each monitored cluster**. It
 creates:
 
-| Resource           | Name                                      | Purpose                                            |
-| ------------------ | ----------------------------------------- | -------------------------------------------------- |
-| Namespace          | `vulnfleet-system`                        | Holds the ServiceAccount and its token             |
-| ServiceAccount     | `vulnfleet-system/vulnfleet-reader`       | Identity used by the Vulnfleet collector           |
-| ClusterRole        | `vulnfleet-reader`                        | `get`, `list`, `watch` on the two report CRDs only |
-| ClusterRoleBinding | `vulnfleet-reader`                        | Binds the role to the ServiceAccount               |
-| Secret             | `vulnfleet-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token`   |
+| Resource           | Name                                      | Purpose                                          |
+| ------------------ | ----------------------------------------- | ------------------------------------------------ |
+| Namespace          | `vulnfleet-system`                        | Holds the ServiceAccount and its token           |
+| ServiceAccount     | `vulnfleet-system/vulnfleet-reader`       | Identity used by the Vulnfleet collector         |
+| ClusterRole        | `vulnfleet-reader`                        | `get`, `list`, `watch` on the report CRDs only   |
+| ClusterRoleBinding | `vulnfleet-reader`                        | Binds the role to the ServiceAccount             |
+| Secret             | `vulnfleet-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token` |
 
-The role covers `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, and
-`clustersbomreports` in the `aquasecurity.github.io` group. It grants no access to Secrets,
-Pods, or any other resource.
+The role covers `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`,
+`clustersbomreports`, and `exposedsecretreports` in the `aquasecurity.github.io` group. It
+grants no access to Kubernetes Secrets, Pods, or any other resource. (`exposedsecretreports`
+are Trivy reports about secrets found in container images, already masked by Trivy; they are
+not Kubernetes Secrets.)
 
-**Upgrading to 0.7.0:** apply the manifest again in clusters registered earlier
-(`kubectl apply -f vulnfleet-reader.yaml`; the token Secret is kept). Without the SBOM
-permissions the portal shows "SBOM unavailable" for that cluster and collects
-vulnerabilities as before.
+**Upgrading to 0.8.0:** apply the manifest again in clusters registered earlier
+(`kubectl apply -f vulnfleet-reader.yaml`; the token Secret is kept). Without the
+`exposedsecretreports` permission the portal shows "exposed secrets unavailable" for that
+cluster, and without the SBOM permissions (added in 0.7.0) "SBOM unavailable"; vulnerabilities
+are collected as before.
 
 > **Shortcut:** the Register cluster form in Vulnfleet (**System > Clusters**) has a
 > **Show setup commands** button. It generates one POSIX shell script (sh, bash, or zsh) for your kube context and
@@ -44,6 +47,7 @@ kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA 
 kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as=$SA    # yes
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA                 # yes
 kubectl auth can-i list clustersbomreports.aquasecurity.github.io --as=$SA             # yes
+kubectl auth can-i list exposedsecretreports.aquasecurity.github.io -A --as=$SA        # yes
 kubectl auth can-i list secrets -A --as=$SA                                           # no
 kubectl auth can-i list pods -A --as=$SA                                              # no
 ```

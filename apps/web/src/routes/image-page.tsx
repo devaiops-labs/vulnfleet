@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { EcosystemTag, FixedVersion } from '@/components/dashboard/package';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
-import { SeverityBadge, SeverityBar } from '@/components/dashboard/severity';
+import { SeverityBadge, SeverityBar, SeverityShareBar } from '@/components/dashboard/severity';
 import {
   DataTable,
   Pagination,
@@ -25,11 +25,15 @@ import {
   useSbomStatus,
 } from '@/features/sbom/queries';
 import { SbomNotice } from '@/features/sbom/sbom-notice';
+import { useSecretFindings, useSecretImage, useSecretStatus } from '@/features/secrets/queries';
+import { SecretNotice } from '@/features/secrets/secret-notice';
+import { SecretsTable } from '@/features/secrets/secrets-table';
+import { secretSeverities } from '@/features/secrets/severity';
 import { ApiError, toQueryString } from '@/lib/api';
 import { formatDateTime, formatNumber, formatRelative, namespaceLabel } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
-type Tab = 'vulnerabilities' | 'sbom';
+type Tab = 'vulnerabilities' | 'sbom' | 'secrets';
 
 const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
@@ -260,20 +264,99 @@ function SbomTab({ imageId }: { imageId: string }) {
   );
 }
 
-/** One image, with its vulnerabilities and its SBOM in two tabs (?tab=sbom). */
+function SecretsTab({ imageId }: { imageId: string }) {
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState('-severity');
+  const summary = useSecretImage(imageId);
+  const findings = useSecretFindings({ severity: [], page, sort }, imageId);
+  if (summary.isPending) {
+    return (
+      <p role="status" className="py-8 text-sm text-muted-foreground">
+        Loading the exposed secrets…
+      </p>
+    );
+  }
+  if (summary.isError) {
+    return (
+      <div className="flex flex-col gap-4">
+        <SecretNotice />
+        <EmptyState>
+          {isNotFound(summary.error)
+            ? 'Exposed secrets unavailable: no exposed secret report of this image in the clusters and namespaces you can see.'
+            : 'Could not load the exposed secrets of this image.'}
+        </EmptyState>
+      </div>
+    );
+  }
+  const image = summary.data;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4">
+        <div className="min-w-64 flex-1">
+          <SeverityShareBar
+            counts={image.bySeverity}
+            severities={secretSeverities(image.bySeverity)}
+            emptyLabel="No exposed secrets"
+          />
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {formatNumber(image.secrets)} exposed secrets · {formatNumber(image.rules)} rules ·{' '}
+          {formatNumber(image.workloads)} workloads
+        </p>
+        <Link
+          to={`/secrets/findings${toQueryString({ imageId })}`}
+          className="text-sm font-medium hover:underline"
+        >
+          Open in Findings
+        </Link>
+      </div>
+      <QueryState query={findings} label="exposed secrets">
+        {(data) =>
+          data.items.length === 0 ? (
+            <EmptyState>No exposed secrets in this image.</EmptyState>
+          ) : (
+            <SecretsTable
+              data={data}
+              sort={sort}
+              showImage={false}
+              onSort={(s) => {
+                setSort(s);
+                setPage(1);
+              }}
+              onPage={setPage}
+            />
+          )
+        }
+      </QueryState>
+    </div>
+  );
+}
+
+/** One image, with its vulnerabilities, its SBOM (?tab=sbom), and its exposed secrets (?tab=secrets). */
 export function ImagePage() {
   const { id = '' } = useParams();
   const [search, setSearch] = useSearchParams();
   const status = useSbomStatus();
   const sbomEnabled = status.data?.enabled ?? false;
-  const tab: Tab = search.get('tab') === 'sbom' && sbomEnabled ? 'sbom' : 'vulnerabilities';
+  const secretStatus = useSecretStatus();
+  const secretsEnabled = secretStatus.data?.enabled ?? false;
+  const requested = search.get('tab');
+  const tab: Tab =
+    requested === 'sbom' && sbomEnabled
+      ? 'sbom'
+      : requested === 'secrets' && secretsEnabled
+        ? 'secrets'
+        : 'vulnerabilities';
   const image = useImage(id);
   const sbom = useSbomImage(id, sbomEnabled);
-  const reference = image.data?.reference ?? sbom.data?.reference;
-  const digest = image.data?.digest ?? sbom.data?.digest ?? '';
+  const secrets = useSecretImage(id, secretsEnabled);
+  const reference = image.data?.reference ?? sbom.data?.reference ?? secrets.data?.reference;
+  const digest = image.data?.digest ?? sbom.data?.digest ?? secrets.data?.digest ?? '';
   const os = image.data?.os ?? sbom.data?.os ?? null;
-  const scannedAt = image.data?.scannedAt ?? sbom.data?.scannedAt ?? null;
-  const loading = image.isPending || (sbomEnabled && sbom.isPending);
+  const scannedAt =
+    image.data?.scannedAt ?? sbom.data?.scannedAt ?? secrets.data?.scannedAt ?? null;
+  const loading =
+    image.isPending || (sbomEnabled && sbom.isPending) || (secretsEnabled && secrets.isPending);
 
   if (!loading && !reference) {
     return (
@@ -295,6 +378,7 @@ export function ImagePage() {
   const tabs: { key: Tab; label: string }[] = [
     { key: 'vulnerabilities', label: 'Vulnerabilities' },
     ...(sbomEnabled ? [{ key: 'sbom' as const, label: 'SBOM' }] : []),
+    ...(secretsEnabled ? [{ key: 'secrets' as const, label: 'Exposed secrets' }] : []),
   ];
   return (
     <div className="flex flex-col gap-6">
@@ -327,8 +411,8 @@ export function ImagePage() {
               setSearch(
                 (current) => {
                   const next = new URLSearchParams(current);
-                  if (entry.key === 'sbom') next.set('tab', 'sbom');
-                  else next.delete('tab');
+                  if (entry.key === 'vulnerabilities') next.delete('tab');
+                  else next.set('tab', entry.key);
                   return next;
                 },
                 { replace: true },
@@ -346,7 +430,13 @@ export function ImagePage() {
         ))}
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
-        {tab === 'sbom' ? <SbomTab imageId={id} /> : <VulnerabilitiesTab imageId={id} />}
+        {tab === 'sbom' ? (
+          <SbomTab imageId={id} />
+        ) : tab === 'secrets' ? (
+          <SecretsTab imageId={id} />
+        ) : (
+          <VulnerabilitiesTab imageId={id} />
+        )}
       </div>
     </div>
   );

@@ -372,7 +372,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.7.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.8.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');
@@ -586,6 +586,12 @@ function checkSbom(minimalManifests: Manifest[], fullManifests: Manifest[]): voi
   const off = configOf(render('minimal-values.yaml', ['--set', 'config.sbom.enabled=false']));
   assert.equal(off['SBOM_ENABLED'], 'false');
   pass('sbom: config.sbom.enabled and config.sync.sbomPageSize reach the ConfigMap');
+  assert.equal(configOf(minimalManifests)['SECRETS_ENABLED'], 'true');
+  const secretsOff = configOf(
+    render('minimal-values.yaml', ['--set', 'config.secrets.enabled=false']),
+  );
+  assert.equal(secretsOff['SECRETS_ENABLED'], 'false');
+  pass('secrets: on by default; config.secrets.enabled reaches the ConfigMap');
   // The reader RBAC of the monitored clusters lives in deploy/cluster-rbac, not in the chart.
   assert.ok(
     ![...minimalManifests, ...fullManifests].some((m) =>

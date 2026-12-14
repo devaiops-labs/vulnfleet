@@ -79,6 +79,25 @@ export const routes: RouteObject[] = [
           Component: (await import('@/routes/sbom-images-page')).SbomImagesPage,
         }),
       },
+      // Exposed secrets area (docs/adr/0023).
+      {
+        path: 'secrets',
+        lazy: async () => ({
+          Component: (await import('@/routes/secrets-overview-page')).SecretsOverviewPage,
+        }),
+      },
+      {
+        path: 'secrets/findings',
+        lazy: async () => ({
+          Component: (await import('@/routes/secrets-findings-page')).SecretsFindingsPage,
+        }),
+      },
+      {
+        path: 'secrets/images',
+        lazy: async () => ({
+          Component: (await import('@/routes/secrets-images-page')).SecretsImagesPage,
+        }),
+      },
       {
         path: 'system',
         element: <SystemLayout />,

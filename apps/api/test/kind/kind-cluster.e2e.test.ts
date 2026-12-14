@@ -20,6 +20,7 @@ const NAMESPACED = ['payments-api', 'payments-worker', 'shop-cache'];
 const CLUSTER_SCOPED = ['cluster-node'];
 const SBOM_NAMESPACED = ['sbom-payments-api', 'sbom-payments-worker'];
 const SBOM_CLUSTER_SCOPED = ['sbom-cluster-node'];
+const SECRET_NAMESPACED = ['secret-payments-api', 'secret-payments-worker', 'secret-shop-frontend'];
 
 /** Strips server-owned metadata so a fixture can be applied as a new object. */
 function manifest(fixture: ReportFixture): string {
@@ -52,6 +53,7 @@ describe('collection from a kind cluster', () => {
       'clustervulnerabilityreports',
       'sbomreports',
       'clustersbomreports',
+      'exposedsecretreports',
     ]) {
       await kubectl.ok(
         ['apply', '-f', '-'],
@@ -79,6 +81,7 @@ describe('collection from a kind cluster', () => {
       ...CLUSTER_SCOPED,
       ...SBOM_NAMESPACED,
       ...SBOM_CLUSTER_SCOPED,
+      ...SECRET_NAMESPACED,
     ]) {
       await kubectl.ok(['apply', '-f', '-'], manifest(loadReport(name)));
     }
@@ -129,6 +132,8 @@ describe('collection from a kind cluster', () => {
     expect(await canI('list', 'sbomreports.aquasecurity.github.io')).toBe('yes');
     expect(await canI('list', 'clustersbomreports.aquasecurity.github.io')).toBe('yes');
     expect(await canI('delete', 'sbomreports.aquasecurity.github.io')).toBe('no');
+    expect(await canI('list', 'exposedsecretreports.aquasecurity.github.io')).toBe('yes');
+    expect(await canI('delete', 'exposedsecretreports.aquasecurity.github.io')).toBe('no');
     expect(await canI('list', 'secrets')).toBe('no');
     expect(await canI('list', 'pods')).toBe('no');
     expect(await canI('create', 'serviceaccounts/token')).toBe('no');
@@ -163,6 +168,15 @@ describe('collection from a kind cluster', () => {
       SBOM_NAMESPACED.length + SBOM_CLUSTER_SCOPED.length,
     );
     expect(await collector.prisma.imageSbom.count()).toBe(2);
+    // Exposed secret stage: stored masked, one row per secret.
+    expect(outcome?.secrets).toMatchObject({ status: 'AVAILABLE', error: null });
+    expect(await collector.prisma.secretReport.count({ where: { clusterId } })).toBe(
+      SECRET_NAMESPACED.length,
+    );
+    const unmasked = await collector.prisma.secretFinding.count({
+      where: { clusterId, match: { contains: 'vf-test-sentinel' } },
+    });
+    expect(unmasked).toBe(0);
   });
 
   it('removes a report that was deleted from the cluster', async () => {

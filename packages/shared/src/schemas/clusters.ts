@@ -64,6 +64,13 @@ export const syncStatusSchema = z.enum(['RUNNING', 'SUCCESS', 'PARTIAL', 'FAILED
 export const sbomStatusSchema = z.enum(['AVAILABLE', 'UNAVAILABLE', 'FAILED']);
 export type SbomStatus = z.infer<typeof sbomStatusSchema>;
 
+/**
+ * Exposed secret listing of a cluster (docs/adr/0023), with the same meaning as the SBOM
+ * status. Null until the first sync with exposed secrets enabled.
+ */
+export const secretStatusSchema = z.enum(['AVAILABLE', 'UNAVAILABLE', 'FAILED']);
+export type SecretStatus = z.infer<typeof secretStatusSchema>;
+
 export const clusterSchema = z.object({
   id: z.uuid(),
   name: clusterNameSchema,
@@ -88,6 +95,10 @@ export const clusterSchema = z.object({
   sbomError: z.string().nullable().default(null),
   sbomSyncedAt: z.iso.datetime().nullable().default(null),
   sbomReportCount: z.number().int().default(0),
+  secretStatus: secretStatusSchema.nullable().default(null),
+  secretError: z.string().nullable().default(null),
+  secretSyncedAt: z.iso.datetime().nullable().default(null),
+  secretReportCount: z.number().int().default(0),
   /** True when the last successful sync is older than 3 sync intervals (or never happened). */
   stale: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -129,6 +140,12 @@ export const syncRunSchema = z.object({
   sbomReportsWritten: z.number().int().default(0),
   sbomReportsDeleted: z.number().int().default(0),
   sbomError: z.string().nullable().default(null),
+  /** Exposed secret stage; its failure never changes status (docs/adr/0023). */
+  secretStatus: secretStatusSchema.nullable().default(null),
+  secretReportsSeen: z.number().int().default(0),
+  secretReportsWritten: z.number().int().default(0),
+  secretReportsDeleted: z.number().int().default(0),
+  secretError: z.string().nullable().default(null),
 });
 
 export const syncRunListQuerySchema = listQuerySchema(['startedAt'], '-startedAt');

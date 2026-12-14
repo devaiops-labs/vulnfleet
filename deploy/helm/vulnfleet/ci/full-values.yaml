@@ -8,6 +8,8 @@ config:
   publicUrl: https://vulnfleet.example.com
   sbom:
     enabled: true
+  secrets:
+    enabled: true
   sync:
     sbomPageSize: 5
   extraEnv:
@@ -19,7 +21,7 @@ oidc:
   issuerUrl: https://sso.example.com/realms/vulnfleet
 api:
   image:
-    tag: 0.7.0
+    tag: 0.8.0
     digest: sha256:0000000000000000000000000000000000000000000000000000000000000001
   autoscaling:
     enabled: true
