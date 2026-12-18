@@ -118,6 +118,12 @@ export const envSchema = z
      * Secrets area is hidden.
      */
     SECRETS_ENABLED: booleanFromString.default(true),
+    /**
+     * Config audit reports of the Trivy Operator (docs/adr/0024): listed by the collector
+     * (with SYNC_PAGE_SIZE) after the exposed secrets and shown in the portal. Off: nothing is
+     * listed and the Config Audit area is hidden.
+     */
+    CONFIG_AUDIT_ENABLED: booleanFromString.default(true),
     SYNC_MAX_RESPONSE_BYTES: z.coerce
       .number()
       .int()

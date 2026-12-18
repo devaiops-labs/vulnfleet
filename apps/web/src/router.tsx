@@ -98,6 +98,26 @@ export const routes: RouteObject[] = [
           Component: (await import('@/routes/secrets-images-page')).SecretsImagesPage,
         }),
       },
+      // Config audit area (docs/adr/0024).
+      {
+        path: 'config-audit',
+        lazy: async () => ({
+          Component: (await import('@/routes/config-audit-overview-page')).ConfigAuditOverviewPage,
+        }),
+      },
+      {
+        path: 'config-audit/findings',
+        lazy: async () => ({
+          Component: (await import('@/routes/config-audit-findings-page')).ConfigAuditFindingsPage,
+        }),
+      },
+      {
+        path: 'config-audit/resources',
+        lazy: async () => ({
+          Component: (await import('@/routes/config-audit-resources-page'))
+            .ConfigAuditResourcesPage,
+        }),
+      },
       {
         path: 'system',
         element: <SystemLayout />,

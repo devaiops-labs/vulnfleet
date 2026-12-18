@@ -121,6 +121,15 @@
             }
           }
         },
+        "configAudit": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "sync": {
           "type": "object",
           "additionalProperties": false,

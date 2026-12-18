@@ -12,16 +12,17 @@ creates:
 | Secret             | `vulnfleet-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token` |
 
 The role covers `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`,
-`clustersbomreports`, and `exposedsecretreports` in the `aquasecurity.github.io` group. It
+`clustersbomreports`, `exposedsecretreports`, `configauditreports`, and
+`clusterconfigauditreports` in the `aquasecurity.github.io` group. It
 grants no access to Kubernetes Secrets, Pods, or any other resource. (`exposedsecretreports`
 are Trivy reports about secrets found in container images, already masked by Trivy; they are
 not Kubernetes Secrets.)
 
-**Upgrading to 0.8.0:** apply the manifest again in clusters registered earlier
+**Upgrading to 0.9.0:** apply the manifest again in clusters registered earlier
 (`kubectl apply -f vulnfleet-reader.yaml`; the token Secret is kept). Without the
-`exposedsecretreports` permission the portal shows "exposed secrets unavailable" for that
-cluster, and without the SBOM permissions (added in 0.7.0) "SBOM unavailable"; vulnerabilities
-are collected as before.
+`configauditreports` permission the portal shows "config audit unavailable" for that cluster,
+without `exposedsecretreports` (added in 0.8.0) "exposed secrets unavailable", and without the
+SBOM permissions (added in 0.7.0) "SBOM unavailable"; vulnerabilities are collected as before.
 
 > **Shortcut:** the Register cluster form in Vulnfleet (**System > Clusters**) has a
 > **Show setup commands** button. It generates one POSIX shell script (sh, bash, or zsh) for your kube context and
@@ -48,6 +49,8 @@ kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as=
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA                 # yes
 kubectl auth can-i list clustersbomreports.aquasecurity.github.io --as=$SA             # yes
 kubectl auth can-i list exposedsecretreports.aquasecurity.github.io -A --as=$SA        # yes
+kubectl auth can-i list configauditreports.aquasecurity.github.io -A --as=$SA          # yes
+kubectl auth can-i list clusterconfigauditreports.aquasecurity.github.io --as=$SA      # yes
 kubectl auth can-i list secrets -A --as=$SA                                           # no
 kubectl auth can-i list pods -A --as=$SA                                              # no
 ```

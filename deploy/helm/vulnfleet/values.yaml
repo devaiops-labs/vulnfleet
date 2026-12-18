@@ -62,6 +62,12 @@ config:
   # area is hidden; stored reports are kept.
   secrets:
     enabled: true
+  # Config audit reports of the Trivy Operator (ConfigAuditReport and
+  # ClusterConfigAuditReport): listed by the collector and shown in the Config Audit area. The
+  # monitored clusters need list access to both (deploy/cluster-rbac). Off: nothing is listed
+  # and the area is hidden; stored reports are kept.
+  configAudit:
+    enabled: true
   sync:
     concurrency: 4
     pageSize: 100

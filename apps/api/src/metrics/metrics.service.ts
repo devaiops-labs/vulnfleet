@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { ClusterMetricsRepository, type ClusterMetricsRow } from './cluster-metrics.repository.js';
@@ -27,6 +27,7 @@ export class MetricsService {
   private readonly invalidReports: Counter<'cluster'>;
   private readonly sbomSyncs: Counter<'cluster' | 'status'>;
   private readonly secretSyncs: Counter<'cluster' | 'status'>;
+  private readonly configAuditSyncs: Counter<'cluster' | 'status'>;
   /** Cluster rows of the scrape in progress, shared by the per-cluster gauges. */
   private clusterRows: Promise<ClusterMetricsRow[]> | undefined;
 
@@ -91,6 +92,13 @@ export class MetricsService {
       registers: [this.registry],
     });
 
+    this.configAuditSyncs = new Counter({
+      name: 'vulnfleet_config_audit_syncs_total',
+      help: 'Config audit stages of cluster syncs, by status (available, unavailable, failed).',
+      labelNames: ['cluster', 'status'],
+      registers: [this.registry],
+    });
+
     if (component === 'collector') this.registerClusterGauges();
   }
 
@@ -115,6 +123,10 @@ export class MetricsService {
 
   recordSecretSync(cluster: string, status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED'): void {
     this.secretSyncs.inc({ cluster, status: status.toLowerCase() });
+  }
+
+  recordConfigAuditSync(cluster: string, status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED'): void {
+    this.configAuditSyncs.inc({ cluster, status: status.toLowerCase() });
   }
 
   async render(): Promise<string> {

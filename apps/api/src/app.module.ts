@@ -15,6 +15,7 @@ import { MetricsModule } from './metrics/metrics.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { SbomModule } from './sbom/sbom.module.js';
 import { SecretsModule } from './secrets/secrets.module.js';
+import { ConfigAuditModule } from './config-audit/config-audit.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SsoModule } from './sso/sso.module.js';
 
@@ -35,6 +36,7 @@ import { SsoModule } from './sso/sso.module.js';
     DashboardModule,
     SbomModule,
     SecretsModule,
+    ConfigAuditModule,
     GroupsModule,
     BrandingModule,
     SettingsModule,

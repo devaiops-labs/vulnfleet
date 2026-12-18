@@ -27,7 +27,12 @@ test.describe('foundation', () => {
     await page.goto('/');
     const html = page.locator('html');
     await expect(html).not.toHaveClass(/dark/);
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+    await page.getByTestId('current-user').click();
+    await page.getByRole('menuitemradio', { name: 'Dark' }).click();
+    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await expect(html).toHaveClass(/dark/);
     await page.reload();
     await expect(html).toHaveClass(/dark/);
@@ -53,6 +58,8 @@ test.describe('foundation', () => {
     expect((await request.get('/api/v1/sbom/report.pdf')).status()).toBe(401);
     expect((await request.get('/api/v1/secrets/report.pdf')).status()).toBe(401);
     expect((await request.get('/api/v1/secrets/findings/export.csv')).status()).toBe(401);
+    expect((await request.get('/api/v1/config-audit/report.pdf')).status()).toBe(401);
+    expect((await request.get('/api/v1/config-audit/findings/export.csv')).status()).toBe(401);
     expect((await request.get('/api/v1/admin/users')).status()).toBe(401);
     expect((await request.get('/api/v1/auth/config')).status()).toBe(200);
   });

@@ -1,15 +1,13 @@
-import type { ReactNode } from 'react';
-import {
-  Boxes,
-  FileText,
-  FolderTree,
-  KeyRound,
-  ScanSearch,
-  Server,
-  type LucideIcon,
-} from 'lucide-react';
+import { Boxes, FileText, FolderTree, KeyRound, ScanSearch, Server } from 'lucide-react';
 import { Link } from 'react-router';
 import { Panel } from '@/components/dashboard/panel';
+import {
+  BarList,
+  KpiMeter,
+  KpiTile,
+  percent,
+  SeverityChips,
+} from '@/components/dashboard/overview-widgets';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
 import { SeverityBadge, SeverityShareBar } from '@/components/dashboard/severity';
 import { useFilterOptions } from '@/features/dashboard/queries';
@@ -19,114 +17,10 @@ import { secretSeverities } from '@/features/secrets/severity';
 import { useSecretParams } from '@/features/secrets/use-secret-params';
 import { toQueryString } from '@/lib/api';
 import { formatNumber, namespaceLabel } from '@/lib/format';
-import { SEVERITY_COLOR, SEVERITY_LABEL } from '@/lib/severity';
 import { cn } from '@/lib/utils';
 
 const control =
   'h-9 rounded-md border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
-
-const percent = (part: number, whole: number) =>
-  whole === 0 ? '0%' : `${((part / whole) * 100).toFixed(1)}%`;
-
-/** A headline number with an icon; `children` adds a meter under it. */
-function KpiTile({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  hint?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex gap-3 rounded-lg border bg-card p-4">
-      <span
-        aria-hidden
-        className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-      >
-        <Icon className="size-4" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm text-muted-foreground">{label}</p>
-        <p className="mt-0.5 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** Horizontal bars from a shared baseline, scaled to the largest value; one series. */
-function BarList({
-  label,
-  entries,
-}: {
-  label: string;
-  entries: readonly { key: string; name: string; value: number; href: string }[];
-}) {
-  const max = Math.max(1, ...entries.map((entry) => entry.value));
-  if (entries.length === 0) return <EmptyState>Nothing to show.</EmptyState>;
-  return (
-    <ul aria-label={label} className="flex flex-col gap-2.5">
-      {entries.map((entry) => (
-        <li
-          key={entry.key}
-          className="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3"
-          title={`${entry.name}: ${formatNumber(entry.value)}`}
-        >
-          <Link to={entry.href} className="truncate text-sm hover:underline">
-            {entry.name}
-          </Link>
-          <div className="h-2.5 rounded-sm bg-muted" aria-hidden>
-            <div
-              className="h-2.5 rounded-r"
-              style={{
-                width: `${String(Math.max(1.5, (entry.value / max) * 100))}%`,
-                background: 'var(--series-1)',
-              }}
-            />
-          </div>
-          <span className="w-14 text-right text-xs text-muted-foreground tabular-nums">
-            {formatNumber(entry.value)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** Small per-severity counts with a swatch: never color alone. */
-function SeverityChips({
-  counts,
-}: {
-  counts: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN', number>;
-}) {
-  const present = secretSeverities(counts).filter((severity) => counts[severity] > 0);
-  return (
-    <span className="inline-flex flex-wrap justify-end gap-2">
-      {present.map((severity) => (
-        <span
-          key={severity}
-          className="inline-flex items-center gap-1 text-xs tabular-nums"
-          title={SEVERITY_LABEL[severity]}
-        >
-          <span
-            data-severity-mark
-            aria-hidden
-            className="size-2 rounded-sm"
-            style={{ backgroundColor: SEVERITY_COLOR[severity] }}
-          />
-          <span className="sr-only">{SEVERITY_LABEL[severity]}</span>
-          {formatNumber(counts[severity])}
-        </span>
-      ))}
-    </span>
-  );
-}
 
 const th = 'py-2 font-medium';
 const headRow = 'border-b text-[11px] tracking-[0.06em] text-muted-foreground uppercase';
@@ -250,22 +144,11 @@ export function SecretsOverviewPage() {
                   value={percent(clean, data.totals.scannedWorkloads)}
                   hint={`${formatNumber(clean)} of ${formatNumber(data.totals.scannedWorkloads)} scanned`}
                 >
-                  <div
-                    className="mt-2 h-1.5 rounded-sm bg-muted"
-                    role="meter"
-                    aria-label="Scanned workloads without exposed secrets"
-                    aria-valuemin={0}
-                    aria-valuemax={data.totals.scannedWorkloads}
-                    aria-valuenow={clean}
-                  >
-                    <div
-                      className="h-1.5 rounded-r"
-                      style={{
-                        width: percent(clean, data.totals.scannedWorkloads),
-                        background: 'var(--series-1)',
-                      }}
-                    />
-                  </div>
+                  <KpiMeter
+                    label="Scanned workloads without exposed secrets"
+                    part={clean}
+                    whole={data.totals.scannedWorkloads}
+                  />
                 </KpiTile>
                 <KpiTile
                   icon={FolderTree}
@@ -411,7 +294,10 @@ export function SecretsOverviewPage() {
                                 {formatNumber(image.workloads)}
                               </td>
                               <td className="py-2 pr-4 text-right">
-                                <SeverityChips counts={image.bySeverity} />
+                                <SeverityChips
+                                  counts={image.bySeverity}
+                                  severities={secretSeverities(image.bySeverity)}
+                                />
                               </td>
                             </tr>
                           ))}

@@ -19,7 +19,7 @@ changes, and get a pull request merged. By taking part you agree to follow the
 Requirements:
 
 - Node.js 26 (see `.nvmrc`)
-- pnpm 12.23.0: `npm install --global pnpm@12.23.0`
+- pnpm 12.30.1: `npm install --global pnpm@12.30.1`
 - Docker with Compose v2 (integration tests use Testcontainers)
 - Optional: `helm`, `kubeconform`, `kind`, and `kubectl` for the chart and kind tests
 

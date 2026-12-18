@@ -11,6 +11,16 @@ import {
   type VulnerabilityPolicy,
 } from '../settings/vulnerability-policy.js';
 import { ClusterClientFactory } from './cluster-client.factory.js';
+import {
+  parseConfigAuditReport,
+  type ConfigAuditResource,
+  type NormalizedConfigAuditReport,
+} from './config-audit-report.js';
+import {
+  ConfigAuditSyncRepository,
+  emptyConfigAuditCounters,
+  type ConfigAuditCounters,
+} from './config-audit-sync.repository.js';
 import { parseExposedSecretReport, type NormalizedSecretReport } from './exposed-secret-report.js';
 import { parseSbomReport, type NormalizedSbomReport } from './sbom-report.js';
 import {
@@ -50,6 +60,12 @@ export interface SecretOutcome {
   counters: SecretCounters;
 }
 
+export interface ConfigAuditOutcome {
+  status: 'AVAILABLE' | 'UNAVAILABLE' | 'FAILED';
+  error: string | null;
+  counters: ConfigAuditCounters;
+}
+
 export interface SyncOutcome {
   runId: string;
   status: 'SUCCESS' | 'PARTIAL' | 'FAILED';
@@ -59,6 +75,8 @@ export interface SyncOutcome {
   sbom?: SbomOutcome;
   /** Absent when exposed secrets are disabled or the vulnerability listing failed. */
   secrets?: SecretOutcome;
+  /** Absent when config audit is disabled or the vulnerability listing failed. */
+  configAudit?: ConfigAuditOutcome;
 }
 
 /** Turns any failure into a message that is safe to store and display. */
@@ -81,12 +99,17 @@ const SBOM_RESOURCES: readonly { resource: SbomResource; optional: boolean }[] =
   { resource: 'clustersbomreports', optional: true },
 ];
 
+const CONFIG_AUDIT_RESOURCES: readonly { resource: ConfigAuditResource; optional: boolean }[] = [
+  { resource: 'configauditreports', optional: false },
+  { resource: 'clusterconfigauditreports', optional: true },
+];
+
 /** The resources of a report stage cannot be listed: missing RBAC (403) or CRD (404). */
 class StageUnavailableError extends Error {}
 
-/** How a report stage (SBOM, exposed secrets) lists one resource. */
+/** How a report stage (SBOM, exposed secrets, config audit) lists one resource. */
 interface StageListing {
-  resource: SbomResource | 'exposedsecretreports';
+  resource: SbomResource | 'exposedsecretreports' | ConfigAuditResource;
   optional: boolean;
   pageSize: number;
   /** Reason stored when the resource does not exist (HTTP 404). */
@@ -111,6 +134,7 @@ export class ClusterSyncService {
     @Inject(PolicyRepository) private readonly policies: PolicyRepository,
     @Inject(SbomSyncRepository) private readonly sbom: SbomSyncRepository,
     @Inject(SecretSyncRepository) private readonly secrets: SecretSyncRepository,
+    @Inject(ConfigAuditSyncRepository) private readonly configAudit: ConfigAuditSyncRepository,
   ) {}
 
   /**
@@ -123,6 +147,7 @@ export class ClusterSyncService {
     // Namespace exclusions apply to SBOM reports too (docs/adr/0018, docs/adr/0021).
     await this.sbom.applyState(clusterId, excludedNamespacesOf(policy, clusterId));
     await this.secrets.applyState(clusterId, excludedNamespacesOf(policy, clusterId));
+    await this.configAudit.applyState(clusterId, excludedNamespacesOf(policy, clusterId));
     await this.repository.refreshDailySnapshot(clusterId, new Date().toISOString().slice(0, 10));
     this.logger.log(
       { clusterId, fingerprint: policy.fingerprint, findingsChanged: changed },
@@ -158,6 +183,7 @@ export class ClusterSyncService {
     let errorMessage: string | null = null;
     let sbom: SbomOutcome | undefined;
     let secrets: SecretOutcome | undefined;
+    let configAudit: ConfigAuditOutcome | undefined;
     try {
       const policy = await this.policies.current();
       client = this.clients.create(credentials);
@@ -193,6 +219,9 @@ export class ClusterSyncService {
       if (this.env.SBOM_ENABLED) sbom = await this.syncSbom(client, clusterId, runId, log, signal);
       if (this.env.SECRETS_ENABLED) {
         secrets = await this.syncSecrets(client, clusterId, runId, log, signal);
+      }
+      if (this.env.CONFIG_AUDIT_ENABLED) {
+        configAudit = await this.syncConfigAudit(client, clusterId, runId, log, signal);
       }
     } catch (error) {
       status = 'FAILED';
@@ -239,6 +268,14 @@ export class ClusterSyncService {
         });
       this.metrics.recordSecretSync(credentials.name, secrets.status);
     }
+    if (configAudit) {
+      await this.configAudit
+        .finish(clusterId, runId, { ...configAudit, at: finishedAt })
+        .catch((error: unknown) => {
+          this.logger.error({ ...log, err: error }, 'Storing the config audit outcome failed');
+        });
+      this.metrics.recordConfigAuditSync(credentials.name, configAudit.status);
+    }
     this.metrics.recordSync({
       cluster: credentials.name,
       status,
@@ -253,6 +290,12 @@ export class ClusterSyncService {
         ...counters,
         ...(sbom ? { sbomStatus: sbom.status, sbomReports: sbom.counters.seen } : {}),
         ...(secrets ? { secretStatus: secrets.status, secretReports: secrets.counters.seen } : {}),
+        ...(configAudit
+          ? {
+              configAuditStatus: configAudit.status,
+              configAuditReports: configAudit.counters.seen,
+            }
+          : {}),
       },
       'Sync finished',
     );
@@ -263,7 +306,145 @@ export class ClusterSyncService {
       errorMessage,
       ...(sbom ? { sbom } : {}),
       ...(secrets ? { secrets } : {}),
+      ...(configAudit ? { configAudit } : {}),
     };
+  }
+
+  /**
+   * Config audit stage (docs/adr/0024): lists ConfigAuditReports and
+   * ClusterConfigAuditReports after the exposed secrets and never throws, like the SBOM
+   * stage. 403/404 on the namespaced resource make config audit unavailable for the cluster;
+   * the cluster-scoped one is optional. Any other failure keeps the reports of the previous
+   * sync (nothing is swept).
+   */
+  private async syncConfigAudit(
+    client: ClusterClient,
+    clusterId: string,
+    runId: string,
+    log: Record<string, string>,
+    signal: AbortSignal | undefined,
+  ): Promise<ConfigAuditOutcome> {
+    const counters = emptyConfigAuditCounters();
+    try {
+      const policy = await this.policies.current();
+      const excluded = excludedNamespacesOf(policy, clusterId);
+      let unidentifiedSkips = false;
+      for (const { resource, optional } of CONFIG_AUDIT_RESOURCES) {
+        const result = await this.listStageResource(
+          client,
+          {
+            resource,
+            optional,
+            pageSize: this.env.SYNC_PAGE_SIZE,
+            notFound: `The ${resource} resource was not found (config audit scanning off or an old Trivy Operator)`,
+            processPage: (items) =>
+              this.processConfigAuditPage(items, resource, clusterId, runId, counters, excluded),
+          },
+          counters,
+          signal,
+        );
+        unidentifiedSkips ||= result.unidentifiedSkips;
+      }
+      if (unidentifiedSkips) {
+        this.logger.warn(
+          log,
+          'Config audit removal skipped: some invalid reports could not be identified',
+        );
+      } else {
+        counters.deleted = await this.configAudit.sweep(clusterId, runId);
+      }
+      await this.configAudit.applyState(clusterId, excluded);
+      const error =
+        counters.skipped > 0
+          ? `${String(counters.skipped)} config audit report(s) skipped due to validation errors`
+          : null;
+      return { status: 'AVAILABLE', error, counters };
+    } catch (error) {
+      if (error instanceof StageUnavailableError) {
+        this.logger.warn({ ...log, reason: error.message }, 'Config audit reports unavailable');
+        return { status: 'UNAVAILABLE', error: error.message, counters };
+      }
+      const message = describeSyncError(error);
+      if (error instanceof ClusterApiError || error instanceof SyncAbortedError) {
+        this.logger.warn(
+          { ...log, reason: message },
+          'Config audit sync failed; previous reports kept',
+        );
+      } else {
+        this.logger.error(
+          { ...log, err: error },
+          'Config audit sync failed; previous reports kept',
+        );
+      }
+      await this.policies
+        .current()
+        .then((policy) =>
+          this.configAudit.applyState(clusterId, excludedNamespacesOf(policy, clusterId)),
+        )
+        .catch(() => undefined);
+      return { status: 'FAILED', error: message, counters };
+    }
+  }
+
+  private async processConfigAuditPage(
+    items: readonly unknown[],
+    resource: ConfigAuditResource,
+    clusterId: string,
+    runId: string,
+    counters: ConfigAuditCounters,
+    excluded: readonly string[],
+  ): Promise<{ unidentifiedSkips: boolean }> {
+    const now = new Date();
+    const valid: NormalizedConfigAuditReport[] = [];
+    const invalidKeys: ReportKey[] = [];
+    let unidentifiedSkips = false;
+    for (const item of items) {
+      counters.seen += 1;
+      const parsed = parseConfigAuditReport(item, resource);
+      if (parsed.ok) {
+        valid.push(parsed.report);
+        const { droppedChecks, unknownSeverities } = parsed.report;
+        if (droppedChecks > 0 || unknownSeverities > 0) {
+          this.logger.warn(
+            {
+              clusterId,
+              report: reportKeyOf(parsed.report.namespace, parsed.report.name),
+              droppedChecks,
+              unknownSeverities,
+            },
+            'Config audit checks over the limit dropped or stored with severity UNKNOWN',
+          );
+        }
+        continue;
+      }
+      counters.skipped += 1;
+      if (parsed.key) invalidKeys.push(parsed.key);
+      else unidentifiedSkips = true;
+      this.logger.warn(
+        {
+          clusterId,
+          resource,
+          report: parsed.key ? reportKeyOf(parsed.key.namespace, parsed.key.name) : '(unknown)',
+          issues: parsed.issues,
+        },
+        'Invalid config audit report skipped',
+      );
+    }
+    await this.configAudit.markSeenByKeys(clusterId, invalidKeys, runId, now);
+    const existing = await this.configAudit.findHashes(clusterId, valid);
+    const unchangedIds: string[] = [];
+    for (const report of valid) {
+      const current = existing.get(reportKeyOf(report.namespace, report.name));
+      if (current?.contentHash === report.contentHash) {
+        unchangedIds.push(current.id);
+        continue;
+      }
+      await this.configAudit.writeReport(clusterId, runId, report, now, excluded);
+      counters.written += 1;
+    }
+    await this.configAudit.markSeen(unchangedIds, runId, now);
+    counters.unchanged += unchangedIds.length;
+    return { unidentifiedSkips };
   }
 
   /**

@@ -86,3 +86,10 @@ the number of replicas of each image.
 Exposed secrets ([ADR 0023](0023-exposed-secrets.md)) follow this layout: **Overview >
 Exposed Secrets** and an **Exposed Secrets** group (Findings, Images) between SBOM and
 System, and a third tab on the image page.
+
+## Update (0.9.0)
+
+Config audit ([ADR 0024](0024-config-audit-reports.md)) follows this layout too: **Overview >
+Config Audit** and a **Config Audit** group (Misconfigurations, Resources) between Exposed
+Secrets and System. Config audit is about Kubernetes resources, not images, so the image page
+gets no tab for it. The bottom of the side menu shows the release next to the collapse arrow.

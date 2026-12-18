@@ -6,6 +6,7 @@ import { ClusterSyncService } from './cluster-sync.service.js';
 import { ConnectionTestService } from './connection-test.service.js';
 import { SyncSchedulerService } from './sync-scheduler.service.js';
 import { SbomSyncRepository } from './sbom-sync.repository.js';
+import { ConfigAuditSyncRepository } from './config-audit-sync.repository.js';
 import { SecretSyncRepository } from './secret-sync.repository.js';
 import { SyncRepository } from './sync.repository.js';
 
@@ -14,6 +15,7 @@ import { SyncRepository } from './sync.repository.js';
     SyncRepository,
     SbomSyncRepository,
     SecretSyncRepository,
+    ConfigAuditSyncRepository,
     PolicyRepository,
     ClusterLockService,
     ClusterClientFactory,

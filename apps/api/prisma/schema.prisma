@@ -52,6 +52,13 @@ enum SecretStatus {
   FAILED // any other error: the reports of the previous sync are kept
 }
 
+// State of the config audit listing of a cluster (docs/adr/0024), as for SBOM.
+enum ConfigAuditStatus {
+  AVAILABLE // listed completely in the last sync
+  UNAVAILABLE // HTTP 403 (no RBAC) or 404 (CRD not installed): nothing is shown
+  FAILED // any other error: the reports of the previous sync are kept
+}
+
 enum ConnectionTestStatus {
   PENDING
   RUNNING
@@ -62,86 +69,98 @@ enum ConnectionTestStatus {
 // ─── Clusters and sync ───────────────────────────────────────────
 
 model Cluster {
-  id                   String        @id @db.Uuid
-  name                 String        @unique
-  displayName          String
-  apiUrl               String
-  caCertPem            String
-  tokenCiphertext      Bytes
-  tokenIv              Bytes
-  tokenAuthTag         Bytes
-  tokenKeyVersion      String
-  tokenUpdatedAt       DateTime
-  syncIntervalSeconds  Int
-  enabled              Boolean       @default(true)
-  syncRequestedAt      DateTime?
-  lastSyncStartedAt    DateTime?
-  lastSyncFinishedAt   DateTime?
-  lastSuccessfulSyncAt DateTime?
-  lastSyncStatus       SyncStatus?
-  lastSyncError        String?
-  lastSyncDurationMs   Int?
+  id                     String             @id @db.Uuid
+  name                   String             @unique
+  displayName            String
+  apiUrl                 String
+  caCertPem              String
+  tokenCiphertext        Bytes
+  tokenIv                Bytes
+  tokenAuthTag           Bytes
+  tokenKeyVersion        String
+  tokenUpdatedAt         DateTime
+  syncIntervalSeconds    Int
+  enabled                Boolean            @default(true)
+  syncRequestedAt        DateTime?
+  lastSyncStartedAt      DateTime?
+  lastSyncFinishedAt     DateTime?
+  lastSuccessfulSyncAt   DateTime?
+  lastSyncStatus         SyncStatus?
+  lastSyncError          String?
+  lastSyncDurationMs     Int?
   // Fingerprint of the vulnerability settings the cluster's stored data reflects.
-  policyFingerprint    String?
-  reportCount          Int           @default(0)
-  findingCount         Int           @default(0)
+  policyFingerprint      String?
+  reportCount            Int                @default(0)
+  findingCount           Int                @default(0)
   // SBOM listing (docs/adr/0021): null until the first sync with SBOM enabled.
-  sbomStatus           SbomStatus?
-  sbomError            String?
-  sbomSyncedAt         DateTime?
-  sbomReportCount      Int           @default(0)
+  sbomStatus             SbomStatus?
+  sbomError              String?
+  sbomSyncedAt           DateTime?
+  sbomReportCount        Int                @default(0)
   // Exposed secret listing (docs/adr/0023): null until the first sync with secrets enabled.
-  secretStatus         SecretStatus?
-  secretError          String?
-  secretSyncedAt       DateTime?
-  secretReportCount    Int           @default(0)
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  secretStatus           SecretStatus?
+  secretError            String?
+  secretSyncedAt         DateTime?
+  secretReportCount      Int                @default(0)
+  // Config audit listing (docs/adr/0024): null until the first sync with config audit enabled.
+  configAuditStatus      ConfigAuditStatus?
+  configAuditError       String?
+  configAuditSyncedAt    DateTime?
+  configAuditReportCount Int                @default(0)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
 
-  reports         VulnerabilityReport[]
-  syncRuns        SyncRun[]
-  connectionTests ConnectionTest[]
-  dailyStats      DailyNamespaceStat[]
-  dailyCves       DailyNamespaceVulnerability[]
-  dailyUnique     DailyClusterStat[]
-  grants          Grant[]
-  exclusions      NamespaceExclusion[]
-  sbomReports     SbomReport[]
-  secretReports   SecretReport[]
+  reports            VulnerabilityReport[]
+  syncRuns           SyncRun[]
+  connectionTests    ConnectionTest[]
+  dailyStats         DailyNamespaceStat[]
+  dailyCves          DailyNamespaceVulnerability[]
+  dailyUnique        DailyClusterStat[]
+  grants             Grant[]
+  exclusions         NamespaceExclusion[]
+  sbomReports        SbomReport[]
+  secretReports      SecretReport[]
+  configAuditReports ConfigAuditReport[]
 
   @@index([enabled, lastSyncStartedAt])
   @@map("clusters")
 }
 
 model SyncRun {
-  id                   String        @id @db.Uuid
-  clusterId            String        @db.Uuid
-  cluster              Cluster       @relation(fields: [clusterId], references: [id], onDelete: Cascade)
-  startedAt            DateTime      @default(now())
-  finishedAt           DateTime?
-  durationMs           Int?
-  status               SyncStatus    @default(RUNNING)
-  trigger              String // "schedule" | "manual"
-  pages                Int           @default(0)
-  reportsSeen          Int           @default(0)
-  reportsWritten       Int           @default(0)
-  reportsUnchanged     Int           @default(0)
-  reportsSkipped       Int           @default(0)
-  reportsDeleted       Int           @default(0)
-  findingsWritten      Int           @default(0)
-  errorMessage         String?
+  id                        String             @id @db.Uuid
+  clusterId                 String             @db.Uuid
+  cluster                   Cluster            @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  startedAt                 DateTime           @default(now())
+  finishedAt                DateTime?
+  durationMs                Int?
+  status                    SyncStatus         @default(RUNNING)
+  trigger                   String // "schedule" | "manual"
+  pages                     Int                @default(0)
+  reportsSeen               Int                @default(0)
+  reportsWritten            Int                @default(0)
+  reportsUnchanged          Int                @default(0)
+  reportsSkipped            Int                @default(0)
+  reportsDeleted            Int                @default(0)
+  findingsWritten           Int                @default(0)
+  errorMessage              String?
   // SBOM stage (docs/adr/0021); its failure never changes status or errorMessage.
-  sbomStatus           SbomStatus?
-  sbomReportsSeen      Int           @default(0)
-  sbomReportsWritten   Int           @default(0)
-  sbomReportsDeleted   Int           @default(0)
-  sbomError            String?
+  sbomStatus                SbomStatus?
+  sbomReportsSeen           Int                @default(0)
+  sbomReportsWritten        Int                @default(0)
+  sbomReportsDeleted        Int                @default(0)
+  sbomError                 String?
   // Exposed secret stage (docs/adr/0023); its failure never changes status or errorMessage.
-  secretStatus         SecretStatus?
-  secretReportsSeen    Int           @default(0)
-  secretReportsWritten Int           @default(0)
-  secretReportsDeleted Int           @default(0)
-  secretError          String?
+  secretStatus              SecretStatus?
+  secretReportsSeen         Int                @default(0)
+  secretReportsWritten      Int                @default(0)
+  secretReportsDeleted      Int                @default(0)
+  secretError               String?
+  // Config audit stage (docs/adr/0024); its failure never changes status or errorMessage.
+  configAuditStatus         ConfigAuditStatus?
+  configAuditReportsSeen    Int                @default(0)
+  configAuditReportsWritten Int                @default(0)
+  configAuditReportsDeleted Int                @default(0)
+  configAuditError          String?
 
   @@index([clusterId, startedAt(sort: Desc)])
   @@index([startedAt])
@@ -388,6 +407,72 @@ model SecretFinding {
   @@index([reportId])
   @@index([ruleId])
   @@map("secret_findings")
+}
+
+// ─── Config audit (docs/adr/0024) ────────────────────────────────
+
+/// One ConfigAuditReport (namespaced) or ClusterConfigAuditReport (cluster-scoped) of the
+/// Trivy Operator: the checks of one Kubernetes resource (workload, Role, Service...).
+/// There is no image: a config audit is about the resource's configuration.
+model ConfigAuditReport {
+  id                String               @id @db.Uuid
+  clusterId         String               @db.Uuid
+  cluster           Cluster              @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  scope             ReportScope
+  namespace         String // '' for cluster-scoped reports
+  name              String
+  uid               String
+  resourceVersion   String
+  contentHash       String
+  resourceKind      String
+  resourceName      String
+  resourceNamespace String
+  workloadKey       String
+  scannerName       String
+  scannerVersion    String
+  // Counts of the stored failed checks, by severity.
+  criticalCount     Int
+  highCount         Int
+  mediumCount       Int
+  lowCount          Int
+  unknownCount      Int
+  failedCount       Int
+  // Checks that passed, when the operator reports them (0 otherwise).
+  passedCount       Int
+  // Same meaning as in vulnerability_reports (docs/adr/0016, docs/adr/0018).
+  superseded        Boolean              @default(false)
+  excluded          Boolean              @default(false)
+  reportUpdatedAt   DateTime
+  firstSeenAt       DateTime             @default(now())
+  lastSeenAt        DateTime
+  lastSeenSyncRunId String               @db.Uuid
+  checks            ConfigAuditFinding[]
+
+  @@unique([clusterId, namespace, name])
+  @@index([clusterId, lastSeenSyncRunId])
+  @@map("config_audit_reports")
+}
+
+/// One failed check of a config audit report (a misconfiguration).
+model ConfigAuditFinding {
+  id          BigInt            @id @default(autoincrement())
+  reportId    String            @db.Uuid
+  report      ConfigAuditReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  clusterId   String            @db.Uuid // denormalized for AccessScope
+  namespace   String // denormalized for AccessScope ('' = cluster-scoped)
+  checkId     String
+  title       String
+  description String
+  category    String
+  severity    Severity
+  // The check's messages, one per line.
+  messages    String
+  remediation String
+
+  @@index([clusterId, namespace, severity])
+  @@index([reportId])
+  @@index([checkId])
+  @@map("config_audit_findings")
 }
 
 model Vulnerability {

@@ -7,8 +7,8 @@
 # Prisma CLI is large and is not needed by the api or the collector.
 # Build from the repository root: docker build -f apps/api/Dockerfile .
 
-ARG NODE_IMAGE=node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
-ARG PNPM_VERSION=12.23.0
+ARG NODE_IMAGE=node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
+ARG PNPM_VERSION=12.30.1
 
 # pnpm, pinned, on top of the Node.js image. Corepack is not bundled with Node 25+.
 # Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional

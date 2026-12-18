@@ -45,7 +45,10 @@ test.describe('authentication', () => {
   test('alice signs in with Keycloak and creates a local user', async ({ page }) => {
     await keycloakSignIn(page, 'alice');
     await expect(page.getByTestId('current-user')).toContainText('Alice Example');
-    await expect(page.getByTestId('current-user')).toContainText('Single sign-on');
+    await page.getByTestId('current-user').click();
+    await expect(page.getByTestId('user-menu')).toContainText('Single sign-on');
+    await expect(page.getByTestId('user-menu')).toContainText('Platform admin');
+    await page.keyboard.press('Escape');
     await openSystem(page, 'Users');
     await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
 
@@ -62,7 +65,8 @@ test.describe('authentication', () => {
     await expect(row).toContainText('Must change password');
 
     // Signing out also ends the Keycloak session, then comes back to the login page.
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByTestId('current-user').click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await page.waitForURL((url) => url.port === '8080' && url.pathname === '/login');
     await page.getByRole('link', { name: SSO_BUTTON }).click();
     await expect(page.locator('#username')).toBeVisible();
@@ -83,13 +87,16 @@ test.describe('authentication', () => {
     await page.getByRole('button', { name: 'Change password' }).click();
 
     await expect(page.getByTestId('current-user')).toContainText('Carol Local');
-    await expect(page.getByTestId('current-user')).toContainText('Local account');
+    await page.getByTestId('current-user').click();
+    await expect(page.getByTestId('user-menu')).toContainText('Local account');
+    await page.keyboard.press('Escape');
     await expect(
       page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'System' }),
     ).toHaveCount(0);
     expect((await page.request.get('/api/v1/admin/users')).status()).toBe(403);
 
-    await page.getByRole('button', { name: 'Sign out' }).click();
+    await page.getByTestId('current-user').click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await page.waitForURL((url) => url.pathname === '/login');
     expect((await page.request.get('/api/v1/auth/me')).status()).toBe(401);
   });
@@ -97,7 +104,10 @@ test.describe('authentication', () => {
   test('bob signs in with Keycloak without admin rights', async ({ page }) => {
     await keycloakSignIn(page, 'bob');
     await expect(page.getByTestId('current-user')).toContainText('Bob Viewer');
-    await expect(page.getByTestId('current-user')).not.toContainText('Admin');
+    await page.getByTestId('current-user').click();
+    await expect(page.getByTestId('user-menu')).not.toContainText('Platform admin');
+    await expect(page.getByTestId('user-menu')).toContainText('Access');
+    await page.keyboard.press('Escape');
     expect((await page.request.get('/api/v1/admin/users')).status()).toBe(403);
   });
 

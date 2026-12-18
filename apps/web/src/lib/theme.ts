@@ -39,3 +39,9 @@ export function subscribeTheme(listener: () => void): () => void {
     window.removeEventListener(EVENT, listener);
   };
 }
+
+/** Forgets the user's choice: the default theme of the installation applies again. */
+export function forgetTheme(defaultTheme: ThemePreference): void {
+  window.localStorage.removeItem(STORAGE_KEY);
+  applyTheme(resolveTheme(defaultTheme));
+}

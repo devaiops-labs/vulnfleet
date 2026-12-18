@@ -20,14 +20,13 @@
 </p>
 
 **Vulnfleet** is a self-hosted vulnerability portal for Kubernetes fleets. It reads the
-`VulnerabilityReport` and `ClusterVulnerabilityReport` resources that the
-[Trivy Operator](https://github.com/aquasecurity/trivy-operator) already produces in each of
-your clusters, consolidates them in PostgreSQL, and gives your teams one place to see
-vulnerabilities by cluster, namespace, workload, image, and CVE, with history, filters, and
-CSV export.
+reports that the [Trivy Operator](https://github.com/aquasecurity/trivy-operator) already
+produces in each of your clusters (vulnerabilities, SBOMs, exposed secrets, and config audit),
+consolidates them in PostgreSQL, and gives your teams one place to see them by cluster,
+namespace, workload, image, and CVE, with history, filters, CSV export, and PDF reports.
 
 It is **read-only towards your clusters**: a ServiceAccount that can only `get`, `list`, and
-`watch` the two report types. Vulnfleet never triggers scans and never changes anything in a
+`watch` those report types. Vulnfleet never triggers scans and never changes anything in a
 cluster. Users sign in with a local account or with single sign-on (OpenID Connect, for
 example Keycloak), and each user only sees the clusters and namespaces granted to their groups.
 
@@ -36,14 +35,13 @@ example Keycloak), and each user only sees the clusters and namespaces granted t
 > by Aqua Security. "Trivy" is a trademark of its owner.
 
 <p align="center">
-  <a href="docs/images/screenshots/overview-light.png"><img src="docs/images/demo.gif" alt="A tour of Vulnfleet: the vulnerabilities overview and its cluster picker, findings searched and filtered for one namespace with Export PDF and Email report, a vulnerability's detail, images, the SBOM overview of a namespace with its PDF, SBOM components and an image's SBOM tab, the System area in the side menu, the menu collapsed to icons, and the dark theme" width="100%"></a>
+  <img src="docs/images/demo.gif" alt="A tour of Vulnfleet 0.9.0 with fictional data: sign-in, the vulnerabilities overview and its cluster picker, findings of one namespace with Export PDF and Export CSV, a vulnerability's detail, images, the SBOM overview and components, the exposed secrets overview and findings, the config audit overview, misconfigurations, and resources, the profile menu with the theme choice, the dark theme, and the side menu collapsed to icons with the release next to its arrow" width="100%">
 </p>
 
 ## Contents
 
 - [Why Vulnfleet](#why-vulnfleet)
 - [Features](#features)
-- [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Quick start](#quick-start)
 - [Installing on Kubernetes with Helm](#installing-on-kubernetes-with-helm)
@@ -85,12 +83,13 @@ history, and shows each team only what belongs to them.
 - **Images**: OS (with end-of-life flag), digest, scanner version, last scan, and vulnerabilities.
   Each image has its own page with **Vulnerabilities**, **SBOM**, and **Exposed secrets** tabs.
 - **Side menu** (0.7.0): groups that expand in place. **Overview** has one overview per
-  report type (Vulnerabilities, SBOM, Exposed Secrets); then one group per report type,
-  **Vulnerabilities** (Findings, Vulnerabilities, Images), **SBOM** (Components, Images), and
-  **Exposed Secrets** (Findings, Images); then **System** for
-  platform admins. The group of the current page opens by itself, and the arrow at the bottom
-  collapses the menu to icons (remembered in the browser); on small screens the menu is a
-  drawer behind the menu button.
+  report type (Vulnerabilities, SBOM, Exposed Secrets, Config Audit); then one group per report
+  type, **Vulnerabilities** (Findings, Vulnerabilities, Images), **SBOM** (Components, Images),
+  **Exposed Secrets** (Findings, Images), and **Config Audit** (Misconfigurations,
+  Resources); then **System** for platform admins. The group of the current page opens by
+  itself, and the arrow at the bottom collapses the menu to icons (remembered in the
+  browser), next to the release of the portal; on small screens the menu is a drawer behind
+  the menu button.
 - **SBOM** (0.7.0): **Overview > SBOM** and the **SBOM** group of the side menu open the
   software bill of materials the Trivy Operator generates for each image. **Overview** with
   counters (images, clusters, components, licenses, license coverage), components by type,
@@ -111,6 +110,18 @@ history, and shows each team only what belongs to them.
   **masked**, filters by severity, category, rule, and text, counters for the filters, and CSV
   export; **Images**, the images with secrets by severity. Secret values never reach the
   portal: the collector masks them before storing anything ([details](#exposed-secrets)).
+- **Config Audit** (0.9.0): **Overview > Config Audit** and the **Config Audit** group of the
+  side menu show the misconfigurations the Trivy Operator finds in the Kubernetes resources
+  themselves (privileged containers, missing limits, wide RBAC roles...). **Overview** with
+  counters (failed checks, resources with failures, share of resources passing every check,
+  namespaces, clusters), the split by severity, failed checks by resource kind, the most
+  affected namespaces, the checks failed most, and the most affected resources, and **Export
+  PDF** with the config audit of the selected namespace; **Misconfigurations**, one row per
+  failed check with what failed and how to fix it, filters by severity, category, check,
+  resource kind, and text, counters for the filters, and CSV export; **Resources**, every
+  audited resource with its failed and passed checks ([details](#config-audit)).
+- **Profile menu** (0.9.0): the avatar in the header opens the account menu with the name,
+  email, access, sign-in method, theme (Light, Dark, or Auto), Change password, and Sign out.
 - **Shareable views**: filters live in the URL.
 - **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional
   Keycloak single sign-on (OpenID Connect) with back-channel logout, set up in the portal:
@@ -129,8 +140,8 @@ history, and shows each team only what belongs to them.
   vulnerability report of a namespace they can see, filtered, in the body of the message
   (with the Branding logo, totals by severity, the most affected images and packages, and
   the 50 most severe findings) and every finding in a CSV attachment.
-- **PDF reports** (0.7.0): the vulnerability report, the complete SBOM, and (0.8.0) the exposed
-  secrets of a namespace, as professional documents about the project, with the Branding logo
+- **PDF reports** (0.7.0): the vulnerability report, the complete SBOM, (0.8.0) the exposed
+  secrets, and (0.9.0) the config audit of a namespace, as professional documents about the project, with the Branding logo
   ([details](#pdf-reports)).
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
   (branding, severity levels, suppressions, single sign-on, email) in one group of the side
@@ -140,36 +151,6 @@ history, and shows each team only what belongs to them.
   changed from the UI.
 - **Operations**: Prometheus metrics, health probes, a hardened Helm chart with deny-by-default
   NetworkPolicies, non-root containers with read-only root filesystems.
-
-## Screenshots
-
-All screenshots show fictional demo data.
-
-| Findings                                                                                                               | Vulnerability detail                                                                                                        |
-| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| [![Findings](docs/images/screenshots/findings.png)](docs/images/screenshots/findings.png)                              | [![Vulnerability detail](docs/images/screenshots/vulnerability.png)](docs/images/screenshots/vulnerability.png)             |
-| **SBOM overview**                                                                                                      | **SBOM components**                                                                                                         |
-| [![SBOM overview](docs/images/screenshots/sbom-overview.png)](docs/images/screenshots/sbom-overview.png)               | [![SBOM components](docs/images/screenshots/sbom-components.png)](docs/images/screenshots/sbom-components.png)              |
-| **SBOM of an image**                                                                                                   | **Side menu collapsed**                                                                                                     |
-| [![SBOM of an image](docs/images/screenshots/image-sbom.png)](docs/images/screenshots/image-sbom.png)                  | [![Side menu collapsed](docs/images/screenshots/menu-collapsed.png)](docs/images/screenshots/menu-collapsed.png)            |
-| **Images**                                                                                                             | **Cluster**                                                                                                                 |
-| [![Images](docs/images/screenshots/images.png)](docs/images/screenshots/images.png)                                    | [![Cluster](docs/images/screenshots/cluster.png)](docs/images/screenshots/cluster.png)                                      |
-| **Group grants and members**                                                                                           | **Audit log**                                                                                                               |
-| [![Group](docs/images/screenshots/admin-group.png)](docs/images/screenshots/admin-group.png)                           | [![Audit](docs/images/screenshots/admin-audit.png)](docs/images/screenshots/admin-audit.png)                                |
-| **Severity levels**                                                                                                    | **Suppressions**                                                                                                            |
-| [![Severity levels](docs/images/screenshots/settings-severities.png)](docs/images/screenshots/settings-severities.png) | [![Suppressions](docs/images/screenshots/settings-suppressions.png)](docs/images/screenshots/settings-suppressions.png)     |
-| **System: clusters**                                                                                                   | **System: users**                                                                                                           |
-| [![System: clusters](docs/images/screenshots/admin-clusters.png)](docs/images/screenshots/admin-clusters.png)          | [![System: users](docs/images/screenshots/admin-users.png)](docs/images/screenshots/admin-users.png)                        |
-| **Dark theme**                                                                                                         | **Sign-in**                                                                                                                 |
-| [![Dark theme](docs/images/screenshots/overview-dark.png)](docs/images/screenshots/overview-dark.png)                  | [![Sign-in](docs/images/screenshots/login.png)](docs/images/screenshots/login.png)                                          |
-| **Email a findings report**                                                                                            | **Namespace exclusions**                                                                                                    |
-| [![Email a findings report](docs/images/screenshots/findings-email.png)](docs/images/screenshots/findings-email.png)   | [![Namespace exclusions](docs/images/screenshots/settings-namespaces.png)](docs/images/screenshots/settings-namespaces.png) |
-| **System: email (SMTP)**                                                                                               | **System: single sign on**                                                                                                  |
-| [![System: email](docs/images/screenshots/settings-email.png)](docs/images/screenshots/settings-email.png)             | [![Single sign on](docs/images/screenshots/settings-sso.png)](docs/images/screenshots/settings-sso.png)                     |
-| **Sign-in with Keycloak**                                                                                              |                                                                                                                             |
-| [![Sign-in with Keycloak](docs/images/screenshots/login-sso.png)](docs/images/screenshots/login-sso.png)               |                                                                                                                             |
-
-More in [`docs/images/screenshots`](docs/images/screenshots).
 
 ## Architecture
 
@@ -274,8 +255,8 @@ images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with an SBOM and Bu
 provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.8.0
-docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.8.0 --format '{{ json .Provenance }}'
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.9.0
+docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.9.0 --format '{{ json .Provenance }}'
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -336,7 +317,7 @@ docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.8.0 --for
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.8.0 -n vulnfleet -f my-values.yaml
+     --version 0.9.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -362,17 +343,16 @@ server over HTTPS.
 > applies the same objects as `vulnfleet-reader.yaml`, checks the permissions, and prints the
 > API server URL, CA certificate, and token to paste into the form. It writes nothing to disk.
 > The manual steps below do the same.
->
-> [![Register a cluster with the setup commands](docs/images/screenshots/register-cluster.png)](docs/images/screenshots/register-cluster.png)
 
 ### 1. Apply the read-only RBAC
 
 [`deploy/cluster-rbac/vulnfleet-reader.yaml`](deploy/cluster-rbac/vulnfleet-reader.yaml)
 creates a namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
 `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, `clustersbomreports`,
-and `exposedsecretreports` only (no Kubernetes Secrets, no Pods), its binding, and a long-lived
-token. Clusters registered before 0.8.0 need the manifest (or the setup commands) applied again
-to show exposed secrets (and, before 0.7.0, SBOMs); until then their vulnerabilities are
+`exposedsecretreports`, `configauditreports`, and `clusterconfigauditreports` only (no
+Kubernetes Secrets, no Pods), its binding, and a long-lived token. Clusters registered before
+0.9.0 need the manifest (or the setup commands) applied again to show their config audit (and,
+before 0.8.0, exposed secrets; before 0.7.0, SBOMs); until then their vulnerabilities are
 collected as before.
 
 ```bash
@@ -383,6 +363,7 @@ SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
 kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA   # yes
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA            # yes
 kubectl auth can-i list exposedsecretreports.aquasecurity.github.io -A --as=$SA   # yes
+kubectl auth can-i list configauditreports.aquasecurity.github.io -A --as=$SA     # yes
 kubectl auth can-i list secrets -A --as=$SA                                      # no
 ```
 
@@ -443,11 +424,11 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 
 ## Users, groups, and permissions
 
-| Role                    | Sees                         | Can do                                                                              |
-| ----------------------- | ---------------------------- | ----------------------------------------------------------------------------------- |
-| **Platform admin**      | Every cluster and namespace  | Everything in **System**: clusters, users, groups, grants, audit log, and settings  |
-| **User**                | Only what their groups grant | Browse dashboards, findings, vulnerabilities, and images; export CSV; email reports |
-| **User without groups** | Nothing                      | Sign in                                                                             |
+| Role                    | Sees                         | Can do                                                                             |
+| ----------------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| **Platform admin**      | Every cluster and namespace  | Everything in **System**: clusters, users, groups, grants, audit log, and settings |
+| **User**                | Only what their groups grant | Browse every report area; export CSV and PDF; email reports                        |
+| **User without groups** | Nothing                      | Sign in                                                                            |
 
 Administration lives in **System** (a group of the side menu, platform admins only), which
 expands to Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels,
@@ -556,6 +537,28 @@ separate stage with `SYNC_PAGE_SIZE`.
 
 Details in [ADR 0023](docs/adr/0023-exposed-secrets.md).
 
+### Config audit
+
+The Trivy Operator audits the Kubernetes resources of each cluster against its built-in
+checks when its config audit scanner is on (its `operator.configAuditScannerEnabled` setting,
+on by default), and writes a `ConfigAuditReport` per namespaced resource and a
+`ClusterConfigAuditReport` per cluster-scoped resource (ClusterRoles, Nodes...).
+
+- **Failed checks are listed, passed checks are counted.** Each failed check keeps its id,
+  title, category, severity, what failed, and how to fix it.
+- **Every severity is shown**, as for exposed secrets: the counted severities and CVE
+  suppressions are about vulnerabilities. Only the newest report of each workload counts,
+  and namespace exclusions apply.
+- **Cluster-scoped resources** are visible only to people with a whole-cluster grant, and
+  are never excluded with a namespace.
+- **Config audit unavailable.** A cluster whose reader cannot list `configauditreports`
+  (HTTP 403: apply the current RBAC) or that has no such CRD (HTTP 404) shows "config audit
+  unavailable"; other errors keep the previous reports. Neither fails the sync.
+- **Off switch.** `CONFIG_AUDIT_ENABLED=false` (`config.configAudit.enabled: false` in the
+  Helm chart) stops the listing and hides the Config Audit area. Stored reports are kept.
+
+Details in [ADR 0024](docs/adr/0024-config-audit-reports.md).
+
 ### Email reports
 
 A platform admin sets up outgoing email in **System > Settings > Email**: the SMTP server
@@ -602,6 +605,10 @@ the namespace, in landscape A4:
   and category, rules matched), **2. Images and workloads**, **3. Exposed secrets** (one
   section per image with every secret: severity, rule, file, the masked line, and workload),
   and **4. About this report**. Secret values are never printed.
+- **Config Audit overview > Export PDF** (0.9.0): the config audit of the namespace. Cover
+  with the facts (failed checks, Critical and High, resources with failures out of those
+  audited), then **1. Executive summary**, **2. Resources**, **3. Failed checks** (every
+  failed check with what failed and its remediation), and **4. About this report**.
 
 Each report has the logo configured in **Branding** on the cover and on every page (PNG or
 JPEG; otherwise the built-in mark), bookmarks per chapter, and page numbers. The cluster and
@@ -666,6 +673,7 @@ and comments is in [`.env.example`](.env.example); the Helm chart maps them to v
 | `SYNC_PAGE_SIZE`                                  | `100`                       | Items per Kubernetes list request.                                                                   |
 | `SBOM_ENABLED`                                    | `true`                      | List SBOM reports and show the SBOM area ([SBOM reports](#sbom-reports)).                            |
 | `SECRETS_ENABLED`                                 | `true`                      | List exposed secret reports and show the Exposed Secrets area ([Exposed secrets](#exposed-secrets)). |
+| `CONFIG_AUDIT_ENABLED`                            | `true`                      | List config audit reports and show the Config Audit area ([Config audit](#config-audit)).            |
 | `SYNC_SBOM_PAGE_SIZE`                             | `10`                        | SBOM reports per list request (1-100).                                                               |
 | `SYNC_REQUEST_TIMEOUT_MS`                         | `30000`                     | Timeout of each request to a cluster API.                                                            |
 | `EXPORT_MAX_ROWS`                                 | `200000`                    | Largest CSV export.                                                                                  |
@@ -692,6 +700,8 @@ web never proxies `/metrics`. Labels never carry ids, tokens, or URLs.
 | `vulnfleet_sync_runs_total`, `vulnfleet_sync_duration_seconds`                  | Sync runs by outcome, and their duration                       |
 | `vulnfleet_sync_invalid_reports_total`                                          | Reports skipped because they were malformed                    |
 | `vulnfleet_sbom_syncs_total`                                                    | SBOM stages by outcome (available, unavailable, failed)        |
+| `vulnfleet_secret_syncs_total`                                                  | Exposed secret stages by outcome                               |
+| `vulnfleet_config_audit_syncs_total`                                            | Config audit stages by outcome                                 |
 | `vulnfleet_cluster_up`, `vulnfleet_cluster_last_success_timestamp_seconds`      | Per-cluster health and freshness                               |
 | `vulnfleet_cluster_reports`, `vulnfleet_cluster_findings`, `vulnfleet_clusters` | Per-cluster and fleet size (current reports, counted findings) |
 
@@ -721,7 +731,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a 
 
 ## Development
 
-Requirements: Node.js 26 (`.nvmrc`), pnpm 12 (`npm install --global pnpm@12.23.0`), and Docker.
+Requirements: Node.js 26 (`.nvmrc`), pnpm 12 (`npm install --global pnpm@12.30.1`), and Docker.
 
 ```bash
 pnpm install
@@ -775,10 +785,13 @@ Done ([changelog](CHANGELOG.md)):
 - 0.8.0: exposed secrets of the Trivy Operator: an Exposed Secrets area (overview, findings,
   images), an Exposed secrets tab on each image, CSV export, and a PDF report of a namespace,
   with every secret value masked by the collector before it is stored.
+- 0.9.0: config audit of the Trivy Operator: a Config Audit area (overview,
+  misconfigurations, resources), CSV export, and a PDF report of a namespace; a profile menu
+  in the header, the release in the side menu, and dependency and base image updates.
 
 Planned or under consideration (contributions welcome):
 
-- Other Trivy Operator reports (config audit, compliance)
+- Other Trivy Operator reports (compliance, RBAC assessment, infra assessment)
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings, and
   scheduled email reports
 - Group sync from OIDC claims
@@ -802,7 +815,7 @@ configure the Trivy Operator as usual; Vulnfleet shows its results.
 <details>
 <summary><strong>Does Vulnfleet change anything in my clusters?</strong></summary>
 
-No. Its ServiceAccount can only `get`, `list`, and `watch` the two report types. It cannot
+No. Its ServiceAccount can only `get`, `list`, and `watch` the Trivy Operator reports. It cannot
 read Secrets or Pods and cannot create, update, or delete anything.
 
 </details>

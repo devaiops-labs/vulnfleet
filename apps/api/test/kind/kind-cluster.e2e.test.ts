@@ -21,6 +21,8 @@ const CLUSTER_SCOPED = ['cluster-node'];
 const SBOM_NAMESPACED = ['sbom-payments-api', 'sbom-payments-worker'];
 const SBOM_CLUSTER_SCOPED = ['sbom-cluster-node'];
 const SECRET_NAMESPACED = ['secret-payments-api', 'secret-payments-worker', 'secret-shop-frontend'];
+const CONFIG_NAMESPACED = ['config-payments-api', 'config-payments-worker', 'config-shop-role'];
+const CONFIG_CLUSTER_SCOPED = ['config-cluster-role'];
 
 /** Strips server-owned metadata so a fixture can be applied as a new object. */
 function manifest(fixture: ReportFixture): string {
@@ -54,6 +56,8 @@ describe('collection from a kind cluster', () => {
       'sbomreports',
       'clustersbomreports',
       'exposedsecretreports',
+      'configauditreports',
+      'clusterconfigauditreports',
     ]) {
       await kubectl.ok(
         ['apply', '-f', '-'],
@@ -82,6 +86,8 @@ describe('collection from a kind cluster', () => {
       ...SBOM_NAMESPACED,
       ...SBOM_CLUSTER_SCOPED,
       ...SECRET_NAMESPACED,
+      ...CONFIG_NAMESPACED,
+      ...CONFIG_CLUSTER_SCOPED,
     ]) {
       await kubectl.ok(['apply', '-f', '-'], manifest(loadReport(name)));
     }
@@ -134,6 +140,9 @@ describe('collection from a kind cluster', () => {
     expect(await canI('delete', 'sbomreports.aquasecurity.github.io')).toBe('no');
     expect(await canI('list', 'exposedsecretreports.aquasecurity.github.io')).toBe('yes');
     expect(await canI('delete', 'exposedsecretreports.aquasecurity.github.io')).toBe('no');
+    expect(await canI('list', 'configauditreports.aquasecurity.github.io')).toBe('yes');
+    expect(await canI('list', 'clusterconfigauditreports.aquasecurity.github.io')).toBe('yes');
+    expect(await canI('delete', 'configauditreports.aquasecurity.github.io')).toBe('no');
     expect(await canI('list', 'secrets')).toBe('no');
     expect(await canI('list', 'pods')).toBe('no');
     expect(await canI('create', 'serviceaccounts/token')).toBe('no');
@@ -177,6 +186,14 @@ describe('collection from a kind cluster', () => {
       where: { clusterId, match: { contains: 'vf-test-sentinel' } },
     });
     expect(unmasked).toBe(0);
+    // Config audit stage: namespaced and cluster-scoped, failed checks only.
+    expect(outcome?.configAudit).toMatchObject({ status: 'AVAILABLE', error: null });
+    expect(await collector.prisma.configAuditReport.count({ where: { clusterId } })).toBe(
+      CONFIG_NAMESPACED.length + CONFIG_CLUSTER_SCOPED.length,
+    );
+    expect(
+      await collector.prisma.configAuditFinding.count({ where: { clusterId, namespace: '' } }),
+    ).toBe(1);
   });
 
   it('removes a report that was deleted from the cluster', async () => {

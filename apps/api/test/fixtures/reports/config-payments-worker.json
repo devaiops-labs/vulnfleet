@@ -1,0 +1,36 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ConfigAuditReport",
+  "metadata": {
+    "name": "replicaset-payments-worker-55f6c7d8b9",
+    "uid": "00000000-0000-4000-8000-c0f100000002",
+    "resourceVersion": "4002",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "payments-worker-55f6c7d8b9",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "updateTimestamp": "2026-12-10T10:00:00Z",
+    "scanner": { "name": "Trivy", "vendor": "Aqua Security", "version": "0.69.3" },
+    "summary": { "criticalCount": 0, "highCount": 0, "mediumCount": 0, "lowCount": 0 },
+    "checks": [
+      {
+        "checkID": "KSV001",
+        "title": "Can elevate its own privileges",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": true
+      },
+      {
+        "checkID": "KSV012",
+        "title": "Runs as root user",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": true
+      }
+    ]
+  }
+}

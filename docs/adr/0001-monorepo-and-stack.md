@@ -11,7 +11,7 @@ Several "latest" versions turned out to be incompatible with each other in Novem
 
 ## Decision
 
-- pnpm workspaces (`apps/*`, `packages/*`), pnpm 12.23.0 pinned through `packageManager`
+- pnpm workspaces (`apps/*`, `packages/*`), pnpm 12.30.1 pinned through `packageManager`
   and installed explicitly in images (Node 25+ no longer bundles Corepack).
 - Node.js 26 LTS (26.13.1 at the time of writing) locally and in images.
 - **TypeScript 6.0**, not 7.0: `typescript-eslint` 8.x supports TypeScript `<6.1` and

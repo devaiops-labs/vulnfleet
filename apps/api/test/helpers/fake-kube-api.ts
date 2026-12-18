@@ -7,7 +7,9 @@ type Resource =
   | 'clustervulnerabilityreports'
   | 'sbomreports'
   | 'clustersbomreports'
-  | 'exposedsecretreports';
+  | 'exposedsecretreports'
+  | 'configauditreports'
+  | 'clusterconfigauditreports';
 
 export interface FakeRequest {
   resource: string;
@@ -34,6 +36,8 @@ export class FakeKubeApi {
     sbomreports: [],
     clustersbomreports: [],
     exposedsecretreports: [],
+    configauditreports: [],
+    clusterconfigauditreports: [],
   };
   readonly requests: FakeRequest[] = [];
   /** Answers for the next requests, consumed in order (any resource). */
@@ -54,6 +58,12 @@ export class FakeKubeApi {
   secretForbidden = false;
   /** Fails exposed secret requests only, with this answer, while set. */
   secretAlways: FakeResponseOverride | undefined;
+  /** Config audit CRDs: installed (404 otherwise) and allowed by RBAC (403 otherwise). */
+  configAuditCrdInstalled = true;
+  clusterConfigAuditCrdInstalled = true;
+  configAuditForbidden = false;
+  /** Fails config audit requests only, with this answer, while set. */
+  configAuditAlways: FakeResponseOverride | undefined;
   token: string;
   private server: Server | undefined;
 
@@ -105,6 +115,8 @@ export class FakeKubeApi {
     this.items.sbomreports = [];
     this.items.clustersbomreports = [];
     this.items.exposedsecretreports = [];
+    this.items.configauditreports = [];
+    this.items.clusterconfigauditreports = [];
     this.requests.length = 0;
     this.queue.length = 0;
     this.always = undefined;
@@ -117,6 +129,10 @@ export class FakeKubeApi {
     this.secretCrdInstalled = true;
     this.secretForbidden = false;
     this.secretAlways = undefined;
+    this.configAuditCrdInstalled = true;
+    this.clusterConfigAuditCrdInstalled = true;
+    this.configAuditForbidden = false;
+    this.configAuditAlways = undefined;
   }
 
   private handle(
@@ -163,6 +179,21 @@ export class FakeKubeApi {
         );
       }
       if (!this.secretCrdInstalled) {
+        return Promise.resolve(status(404, 'the server could not find the requested resource'));
+      }
+    }
+    if (resource.includes('configaudit')) {
+      if (this.configAuditAlways) return Promise.resolve(this.configAuditAlways);
+      if (this.configAuditForbidden) {
+        return Promise.resolve(
+          status(403, `${resource}.aquasecurity.github.io is forbidden: cannot list resource`),
+        );
+      }
+      const installed =
+        resource === 'configauditreports'
+          ? this.configAuditCrdInstalled
+          : this.clusterConfigAuditCrdInstalled;
+      if (!installed) {
         return Promise.resolve(status(404, 'the server could not find the requested resource'));
       }
     }

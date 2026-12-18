@@ -1,0 +1,93 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ConfigAuditReport",
+  "metadata": {
+    "name": "replicaset-payments-api-7d9f8b6c5",
+    "uid": "00000000-0000-4000-8000-c0f100000001",
+    "resourceVersion": "4001",
+    "labels": {
+      "plugin-config-hash": "659b7b9c46",
+      "resource-spec-hash": "5d9c6f8b7c",
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "payments-api-7d9f8b6c5",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "updateTimestamp": "2026-12-10T10:00:00Z",
+    "scanner": { "name": "Trivy", "vendor": "Aqua Security", "version": "0.69.3" },
+    "summary": { "criticalCount": 0, "highCount": 1, "mediumCount": 2, "lowCount": 1 },
+    "checks": [
+      {
+        "checkID": "KSV017",
+        "title": "Privileged container",
+        "description": "Privileged containers share namespaces with the host system and do not offer any security.",
+        "category": "Kubernetes Security Check",
+        "severity": "HIGH",
+        "success": false,
+        "messages": [
+          "Container 'api' of ReplicaSet 'payments-api-7d9f8b6c5' should set 'securityContext.privileged' to false"
+        ],
+        "remediation": "Change 'containers[].securityContext.privileged' to 'false'.",
+        "scope": { "type": "Container", "value": "api" }
+      },
+      {
+        "checkID": "KSV001",
+        "title": "Can elevate its own privileges",
+        "description": "A program inside the container can elevate its own privileges and run as root.",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": false,
+        "messages": [
+          "Container 'api' of ReplicaSet 'payments-api-7d9f8b6c5' should set 'securityContext.allowPrivilegeEscalation' to false"
+        ],
+        "remediation": "Set 'set containers[].securityContext.allowPrivilegeEscalation' to 'false'."
+      },
+      {
+        "checkID": "KSV001",
+        "title": "Can elevate its own privileges",
+        "description": "A program inside the container can elevate its own privileges and run as root.",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": false,
+        "messages": [
+          "Container 'api' of ReplicaSet 'payments-api-7d9f8b6c5' should set 'securityContext.allowPrivilegeEscalation' to false"
+        ],
+        "remediation": "Set 'set containers[].securityContext.allowPrivilegeEscalation' to 'false'."
+      },
+      {
+        "checkID": "KSV012",
+        "title": "Runs as root user",
+        "description": "Force the running image to run as a non-root user to ensure least privileges.",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": false,
+        "messages": [
+          "Container 'api' of ReplicaSet 'payments-api-7d9f8b6c5' should set 'securityContext.runAsNonRoot' to true"
+        ],
+        "remediation": "Set 'containers[].securityContext.runAsNonRoot' to true."
+      },
+      {
+        "checkID": "KSV021",
+        "title": "Runs with GID <= 10000",
+        "description": "Force the container to run with group ID > 10000 to avoid conflicts with the host's user table.",
+        "category": "Kubernetes Security Check",
+        "severity": "LOW",
+        "success": false,
+        "messages": [
+          "Container 'api' of ReplicaSet 'payments-api-7d9f8b6c5' should set 'securityContext.runAsGroup' > 10000"
+        ],
+        "remediation": "Set 'containers[].securityContext.runAsGroup' to an integer > 10000."
+      },
+      {
+        "checkID": "KSV003",
+        "title": "Default capabilities not dropped",
+        "description": "The container should drop all default capabilities and add only those that are needed.",
+        "category": "Kubernetes Security Check",
+        "severity": "LOW",
+        "success": true
+      }
+    ]
+  }
+}

@@ -90,3 +90,11 @@ A third report, the exposed secrets of a namespace (`GET /api/v1/secrets/report.
 `secret-report-pdf.ts`, [ADR 0023](0023-exposed-secrets.md)), uses the same layout and rules:
 cluster and namespace required, scope check 404, `EXPORT_MAX_ROWS` 422, audited as
 `report.downloaded`. It prints the masked line of each secret, never a value.
+
+## Update (0.9.0)
+
+A fourth report, the config audit of a namespace (`GET /api/v1/config-audit/report.pdf`,
+`config-audit-report-pdf.ts`, [ADR 0024](0024-config-audit-reports.md)), uses the same layout
+and rules: cluster and namespace required, scope check 404, `EXPORT_MAX_ROWS` 422, audited as
+`report.downloaded`. It lists the audited resources and every failed check with its
+remediation.

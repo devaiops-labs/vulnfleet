@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Boxes,
   ChevronRight,
+  ClipboardCheck,
   KeyRound,
   LayoutDashboard,
   Settings2,
@@ -9,6 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
+import { useConfigAuditStatus } from '@/features/config-audit/queries';
 import { useCurrentUser } from '@/features/auth/queries';
 import { useSbomStatus } from '@/features/sbom/queries';
 import { useSecretStatus } from '@/features/secrets/queries';
@@ -25,6 +27,8 @@ export interface NavItem {
   sbom?: boolean;
   /** Shown only when the exposed secrets feature is on. */
   secrets?: boolean;
+  /** Shown only when the config audit feature is on. */
+  configAudit?: boolean;
 }
 
 export interface NavSection {
@@ -34,7 +38,7 @@ export interface NavSection {
 }
 
 export interface NavGroup {
-  key: 'overview' | 'vulnerabilities' | 'sbom' | 'secrets' | 'system';
+  key: 'overview' | 'vulnerabilities' | 'sbom' | 'secrets' | 'configAudit' | 'system';
   label: string;
   icon: LucideIcon;
   sections: readonly NavSection[];
@@ -73,6 +77,12 @@ export const NAV_GROUPS: readonly NavGroup[] = [
             label: 'Exposed Secrets',
             match: (pathname) => pathname === '/secrets',
             secrets: true,
+          },
+          {
+            to: '/config-audit',
+            label: 'Config Audit',
+            match: (pathname) => pathname === '/config-audit',
+            configAudit: true,
           },
         ],
       },
@@ -130,6 +140,27 @@ export const NAV_GROUPS: readonly NavGroup[] = [
             label: 'Images',
             match: (pathname, search) =>
               under('/secrets/images')(pathname, search) || imageSecretsTab(pathname, search),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'configAudit',
+    label: 'Config Audit',
+    icon: ClipboardCheck,
+    sections: [
+      {
+        items: [
+          {
+            to: '/config-audit/findings',
+            label: 'Misconfigurations',
+            match: under('/config-audit/findings'),
+          },
+          {
+            to: '/config-audit/resources',
+            label: 'Resources',
+            match: under('/config-audit/resources'),
           },
         ],
       },
@@ -201,9 +232,10 @@ function groupIsActive(group: NavGroup, pathname: string, search: URLSearchParam
 }
 
 /**
- * Always-visible side menu. Overview, Vulnerabilities, SBOM, Exposed Secrets, and System are groups that
- * expand when clicked. The group of the current page starts expanded. SBOM and Exposed
- * Secrets are hidden when the API says they are off, System for anyone but platform admins.
+ * Always-visible side menu. Overview, Vulnerabilities, SBOM, Exposed Secrets, Config Audit, and
+ * System are groups that expand when clicked. The group of the current page starts expanded.
+ * SBOM, Exposed Secrets, and Config Audit are hidden when the API says they are off, System for
+ * anyone but platform admins.
  */
 export function Sidebar({
   collapsed = false,
@@ -218,6 +250,7 @@ export function Sidebar({
   const me = useCurrentUser();
   const sbom = useSbomStatus();
   const secrets = useSecretStatus();
+  const configAudit = useConfigAuditStatus();
   const location = useLocation();
   const search = new URLSearchParams(location.search);
   // Groups the person opened or closed; the others follow the current page.
@@ -225,9 +258,11 @@ export function Sidebar({
 
   const sbomEnabled = sbom.data?.enabled === true;
   const secretsEnabled = secrets.data?.enabled === true;
+  const configAuditEnabled = configAudit.data?.enabled === true;
   const groups = NAV_GROUPS.filter((group) => {
     if (group.key === 'sbom') return sbomEnabled;
     if (group.key === 'secrets') return secretsEnabled;
+    if (group.key === 'configAudit') return configAuditEnabled;
     if (group.key === 'system') return me.data?.isPlatformAdmin === true;
     return true;
   }).map((group) => ({
@@ -235,7 +270,10 @@ export function Sidebar({
     sections: group.sections.map((section) => ({
       ...section,
       items: section.items.filter(
-        (item) => (sbomEnabled || !item.sbom) && (secretsEnabled || !item.secrets),
+        (item) =>
+          (sbomEnabled || !item.sbom) &&
+          (secretsEnabled || !item.secrets) &&
+          (configAuditEnabled || !item.configAudit),
       ),
     })),
   }));

@@ -1,0 +1,19 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ConfigAuditReport",
+  "metadata": {
+    "name": "replicaset-payments-broken-6b7c8d9f5",
+    "uid": "00000000-0000-4000-8000-c0f100000005",
+    "resourceVersion": "4005",
+    "labels": {
+      "trivy-operator.resource.kind": "ReplicaSet",
+      "trivy-operator.resource.name": "payments-broken-6b7c8d9f5",
+      "trivy-operator.resource.namespace": "payments"
+    },
+    "namespace": "payments"
+  },
+  "report": {
+    "scanner": { "name": "Trivy", "vendor": "Aqua Security", "version": "0.69.3" },
+    "checks": []
+  }
+}

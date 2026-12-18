@@ -7,6 +7,99 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+Config audit from the Trivy Operator: the misconfigurations of the Kubernetes resources in
+every cluster (privileged containers, missing limits, wide RBAC roles...), next to the
+vulnerabilities, the SBOM, and the exposed secrets. A profile menu in the header, the release
+in the side menu, and dependency and base image updates.
+
+### Added
+
+- **Config Audit area** ([ADR 0024](docs/adr/0024-config-audit-reports.md)), shown when the
+  feature is on: **Overview > Config Audit** and the **Config Audit** group of the side menu
+  open:
+  - **Overview**: counters (failed checks, resources with failures out of those audited,
+    share of resources passing every check, namespaces, clusters), the split by severity,
+    failed checks by resource kind, the most affected namespaces, the checks failed most,
+    and the most affected resources, for all clusters or one cluster and namespace, with
+    **Export PDF**;
+  - **Misconfigurations**: one row per failed check of one resource (severity, check,
+    category, what failed, how to fix it, resource), with search, filters (cluster,
+    namespace, severity, category, check, resource kind), sorting, counters for the filters,
+    and **Export CSV**;
+  - **Resources**: every audited resource with its failed and passed checks, by severity,
+    filtered to those with failures or those passing every check.
+- **PDF report** of the config audit of a namespace (**Config Audit overview > Export PDF**,
+  cluster and namespace required): cover with the Branding logo and the namespace as the
+  title, executive summary, resources, every failed check with its remediation, and how the
+  report is computed. `GET /api/v1/config-audit/report.pdf`, audited as `report.downloaded`.
+- Collector: reads `configauditreports` and `clusterconfigauditreports`
+  (`aquasecurity.github.io`) after the exposed secret reports. Only failed checks are
+  stored; passed checks are counted. The latest report per workload, namespace exclusions,
+  the sweep, and the access scopes apply as for vulnerabilities; cluster-scoped resources
+  (ClusterRoles, Nodes...) need a whole-cluster grant.
+- Config audit status per cluster (`AVAILABLE`, `UNAVAILABLE`, `FAILED`) and per sync run;
+  the area says which clusters have none and why.
+- API: `/api/v1/config-audit/status`, `overview`, `filter-options`, `findings`,
+  `findings/totals`, `findings/export.csv` (audited `config_audit.exported`), `resources`,
+  `resources/:id`, and `report.pdf`, all within the caller's access scope. The audit log
+  filter has **Config audit exports**.
+- Test connection checks both config audit resources (a 403 is a warning, not a failure).
+- Metric `vulnfleet_config_audit_syncs_total{cluster,status}`.
+- Configuration: `CONFIG_AUDIT_ENABLED` (default `true`); Helm `config.configAudit.enabled`,
+  validated by `values.schema.json` and checked by `pnpm test:helm`.
+- **Profile menu** in the header: one button with the avatar and name opens the account
+  menu with the name, email or username, access (Platform admin or User), sign-in method
+  (Local account or Single sign-on), the theme (Light, Dark, or Auto, which follows the
+  default theme of the installation), Change password (local accounts), and Sign out. It
+  works with the keyboard (arrows, Home, End, Escape) and closes on a click outside.
+- The **release** of the portal in the side menu, next to the collapse button.
+- **Quality**: unit tests for the parser, integration tests (Testcontainers) for the sync and
+  the API (scope, 404s, CSV, PDF), web tests for the area and the profile menu, and
+  end-to-end and kind tests with the real CRDs.
+
+### Changed
+
+- RBAC for monitored clusters (`deploy/cluster-rbac/vulnfleet-reader.yaml` and the setup
+  script in Clusters > Add): the `vulnfleet-reader` ClusterRole also gets `get`, `list`, and
+  `watch` on `configauditreports` and `clusterconfigauditreports`. Still read-only, and no
+  access to Kubernetes Secrets.
+- Side menu: **Overview** lists Vulnerabilities, SBOM, Exposed Secrets, and Config Audit; the
+  new **Config Audit** group sits between Exposed Secrets and System.
+- The header no longer lists the name, badges, Sign out, and the theme button side by side;
+  they are in the profile menu.
+- A failure while reading config audit reports never fails the sync.
+- `SECURITY.md`: the supported version is 0.9.x.
+- README: the demo GIF shows 0.9.0 (config audit, the profile menu, and the release in the
+  side menu); the Screenshots section and `docs/images/screenshots` are gone.
+
+### Security
+
+- Dependencies updated to their latest releases, among them NestJS 12.7, helmet 9 (Node 22+,
+  stricter option validation; the defaults are unchanged), undici 8.14, jose 6.3, nodemailer
+  10.6.7, `@kubernetes/client-node` 2.0.3, React Router 8.5.5, Vite 8.4.4, Playwright 1.66,
+  testcontainers 12.2.3, and typescript-eslint 8.76. `pnpm audit` reports no known
+  vulnerabilities (0.8.0 had 4 moderate and 1 low, in development tools).
+- `prom-client` is replaced by `@prometheus-io/client`, its new name under the Prometheus
+  project (`prom-client` is deprecated). The metrics and their names are unchanged.
+- pnpm 12.30.1; base images `node:26.15.1-alpine3.24` (api, migrate, web build); PostgreSQL
+  18.7 and Keycloak 26.8.3 in `docker-compose.yml`; `alpine/helm` 4.3.3 for `pnpm test:helm`.
+  All pinned by digest.
+
+### Upgrade notes
+
+- New database migration (`20261218120000_v0_9_config_audit`), applied by the migration Job
+  as usual. It only adds tables, columns, and an enum.
+- **Re-apply the reader RBAC in every monitored cluster** to see their config audit
+  (`kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml`, or the script in Clusters >
+  Add). Until then those clusters show "config audit unavailable".
+- The Trivy Operator runs its config audit scanner by default
+  (`operator.configAuditScannerEnabled`); if it is off, the area stays empty for that
+  cluster.
+- To keep 0.8 behaviour, set `config.configAudit.enabled: false` (or
+  `CONFIG_AUDIT_ENABLED=false`).
+
 ## [0.8.0] - 2026-12-14
 
 Exposed secrets from the Trivy Operator: the credentials and keys found in the files of each
@@ -612,7 +705,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.0...v0.6.1

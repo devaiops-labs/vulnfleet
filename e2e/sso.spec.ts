@@ -41,7 +41,10 @@ test.describe('single sign-on settings', () => {
     await page.locator('#password').fill(KEYCLOAK.password);
     await page.locator('#kc-login').click();
     await page.waitForURL((url) => url.port === '8080' && url.pathname === '/');
-    await expect(page.getByTestId('current-user')).not.toContainText('Admin');
+    await page.getByTestId('current-user').click();
+    await expect(page.getByTestId('user-menu')).not.toContainText('Platform admin');
+    await expect(page.getByTestId('user-menu')).toContainText('Access');
+    await page.keyboard.press('Escape');
     await expect(
       page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'System' }),
     ).toHaveCount(0);

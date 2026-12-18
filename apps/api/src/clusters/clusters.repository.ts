@@ -54,6 +54,10 @@ export class ClustersRepository {
       | 'secretError'
       | 'secretSyncedAt'
       | 'secretReportCount'
+      | 'configAuditStatus'
+      | 'configAuditError'
+      | 'configAuditSyncedAt'
+      | 'configAuditReportCount'
     > &
       EncryptedToken,
   ): Promise<ClusterRecord> {

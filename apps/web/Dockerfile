@@ -3,9 +3,9 @@
 # proxying /api and /health to the api (same origin).
 # Build from the repository root: docker build -f apps/web/Dockerfile .
 
-ARG NODE_IMAGE=node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f
+ARG NODE_IMAGE=node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
 ARG NGINX_IMAGE=nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
-ARG PNPM_VERSION=12.23.0
+ARG PNPM_VERSION=12.30.1
 
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION

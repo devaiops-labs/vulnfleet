@@ -71,6 +71,13 @@ export type SbomStatus = z.infer<typeof sbomStatusSchema>;
 export const secretStatusSchema = z.enum(['AVAILABLE', 'UNAVAILABLE', 'FAILED']);
 export type SecretStatus = z.infer<typeof secretStatusSchema>;
 
+/**
+ * Config audit listing of a cluster (docs/adr/0024), with the same meaning as the SBOM
+ * status. Null until the first sync with config audit enabled.
+ */
+export const configAuditStatusSchema = z.enum(['AVAILABLE', 'UNAVAILABLE', 'FAILED']);
+export type ConfigAuditStatus = z.infer<typeof configAuditStatusSchema>;
+
 export const clusterSchema = z.object({
   id: z.uuid(),
   name: clusterNameSchema,
@@ -99,6 +106,10 @@ export const clusterSchema = z.object({
   secretError: z.string().nullable().default(null),
   secretSyncedAt: z.iso.datetime().nullable().default(null),
   secretReportCount: z.number().int().default(0),
+  configAuditStatus: configAuditStatusSchema.nullable().default(null),
+  configAuditError: z.string().nullable().default(null),
+  configAuditSyncedAt: z.iso.datetime().nullable().default(null),
+  configAuditReportCount: z.number().int().default(0),
   /** True when the last successful sync is older than 3 sync intervals (or never happened). */
   stale: z.boolean(),
   createdAt: z.iso.datetime(),
@@ -146,6 +157,12 @@ export const syncRunSchema = z.object({
   secretReportsWritten: z.number().int().default(0),
   secretReportsDeleted: z.number().int().default(0),
   secretError: z.string().nullable().default(null),
+  /** Config audit stage; its failure never changes status (docs/adr/0024). */
+  configAuditStatus: configAuditStatusSchema.nullable().default(null),
+  configAuditReportsSeen: z.number().int().default(0),
+  configAuditReportsWritten: z.number().int().default(0),
+  configAuditReportsDeleted: z.number().int().default(0),
+  configAuditError: z.string().nullable().default(null),
 });
 
 export const syncRunListQuerySchema = listQuerySchema(['startedAt'], '-startedAt');

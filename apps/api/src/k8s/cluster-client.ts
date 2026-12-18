@@ -20,7 +20,9 @@ export type TrivyResource =
   | 'clustervulnerabilityreports'
   | 'sbomreports'
   | 'clustersbomreports'
-  | 'exposedsecretreports';
+  | 'exposedsecretreports'
+  | 'configauditreports'
+  | 'clusterconfigauditreports';
 
 export interface ClusterConnection {
   apiUrl: string;

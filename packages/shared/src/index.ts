@@ -12,3 +12,4 @@ export * from './schemas/sso.js';
 export * from './schemas/email.js';
 export * from './schemas/sbom.js';
 export * from './schemas/secrets.js';
+export * from './schemas/config-audit.js';

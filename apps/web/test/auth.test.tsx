@@ -119,11 +119,24 @@ describe('sign-in', () => {
 });
 
 describe('signed-in shell', () => {
-  it('shows the user, the sign-out button and the System menu', async () => {
+  it('shows the user, the account menu and the System menu', async () => {
     mockApi(dashboard);
     renderRoute('/');
-    expect(await screen.findByTestId('current-user')).toHaveTextContent('Ada Admin');
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    const account = await screen.findByTestId('current-user');
+    expect(account).toHaveTextContent('Ada Admin');
+    expect(account).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(account);
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    expect(account).toHaveAttribute('aria-expanded', 'true');
+    expect(menu).toHaveTextContent('Platform admin');
+    expect(menu).toHaveTextContent('Local account');
+    expect(within(menu).getByRole('menuitem', { name: 'Change password' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(account).toHaveFocus();
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(await within(nav).findByRole('button', { name: 'System' })).toBeInTheDocument();
   });
@@ -203,5 +216,68 @@ describe('helpers', () => {
     );
     expect(safeExternalUrl('javascript:alert(1)')).toBeNull();
     expect(safeExternalUrl(null)).toBeNull();
+  });
+});
+
+describe('account menu', () => {
+  it('shows the email, the access and the sign-in method of a single sign-on user', async () => {
+    mockApi({
+      ...dashboard,
+      '/api/v1/auth/me': {
+        ...adminMe,
+        username: 'alice',
+        displayName: 'Alice Example',
+        email: 'alice@example.test',
+        provider: 'oidc',
+        isPlatformAdmin: false,
+      },
+    });
+    renderRoute('/');
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('current-user'));
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    expect(menu).toHaveTextContent('alice@example.test');
+    expect(menu).toHaveTextContent('Single sign-on');
+    expect(menu).toHaveTextContent('User');
+    expect(menu).not.toHaveTextContent('Platform admin');
+    // Single sign-on users change their password at the provider.
+    expect(within(menu).queryByRole('menuitem', { name: 'Change password' })).toBeNull();
+  });
+
+  it('switches the theme and goes back to the default with Auto', async () => {
+    mockApi(dashboard);
+    renderRoute('/');
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('current-user'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+    expect(document.documentElement).toHaveClass('dark');
+    expect(window.localStorage.getItem('vulnfleet.theme')).toBe('dark');
+    expect(screen.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await user.click(screen.getByRole('menuitemradio', { name: 'Auto' }));
+    expect(window.localStorage.getItem('vulnfleet.theme')).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: 'Auto' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('closes when clicking outside', async () => {
+    mockApi(dashboard);
+    renderRoute('/');
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('current-user'));
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(screen.getByRole('main'));
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('shows the release in the side menu', async () => {
+    mockApi(dashboard);
+    renderRoute('/');
+    await screen.findByTestId('current-user');
+    expect(screen.getByTestId('app-version')).toHaveTextContent(/^v\d+\.\d+\.\d+/);
   });
 });

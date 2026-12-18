@@ -15,7 +15,7 @@ up to 27 s at p95 for the unique-CVE trend under load.
 
 Metrics:
 
-- `prom-client`, one registry per process, `/metrics` on the api port (3000) and the
+- `@prometheus-io/client` (formerly `prom-client`), one registry per process, `/metrics` on the api port (3000) and the
   collector port (3001), on by default (`METRICS_ENABLED`). The web's nginx answers 404 for
   `/metrics`, so it never leaves the cluster through the Ingress; the NetworkPolicy only lets
   the Prometheus namespace scrape it.

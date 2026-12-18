@@ -1,0 +1,40 @@
+{
+  "apiVersion": "aquasecurity.github.io/v1alpha1",
+  "kind": "ConfigAuditReport",
+  "metadata": {
+    "name": "role-shop-admin",
+    "uid": "00000000-0000-4000-8000-c0f100000003",
+    "resourceVersion": "4003",
+    "labels": {
+      "trivy-operator.resource.kind": "Role",
+      "trivy-operator.resource.name": "shop-admin",
+      "trivy-operator.resource.namespace": "shop"
+    },
+    "namespace": "shop"
+  },
+  "report": {
+    "updateTimestamp": "2026-12-10T10:00:00Z",
+    "scanner": { "name": "Trivy", "vendor": "Aqua Security", "version": "0.69.3" },
+    "summary": { "criticalCount": 0, "highCount": 0, "mediumCount": 1, "lowCount": 0 },
+    "checks": [
+      {
+        "checkID": "KSV049",
+        "title": "Manage configmaps",
+        "description": "Some workloads leverage configmaps to store sensitive data or configuration parameters that affect runtime behavior.",
+        "category": "Kubernetes Security Check",
+        "severity": "MEDIUM",
+        "success": false,
+        "messages": ["Role permits management of configmap(s)"],
+        "remediation": "Remove write permission verbs for resource 'configmaps'."
+      },
+      {
+        "checkID": "KSV-CUSTOM-1",
+        "title": "Custom policy with an unknown severity",
+        "category": "Custom",
+        "severity": "warning",
+        "success": false,
+        "messages": ["Role 'shop-admin' does not follow the naming policy"]
+      }
+    ]
+  }
+}

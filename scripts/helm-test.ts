@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { parse, parseAllDocuments } from 'yaml';
 
 const HELM_IMAGE =
-  'alpine/helm:4.3.2@sha256:a3b9d617c0c30a6c488cebb429c4ba83995a26dc2184599af5fd408a361b2e67';
+  'alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const chart = join(root, 'deploy', 'helm', 'vulnfleet');
 // A bare YAML version such as `1.0` parses as a number: keep the String() conversion.
@@ -372,7 +372,7 @@ function checkFull(manifests: Manifest[]): void {
     .flatMap((m) => (podSpecOf(m)['containers'] as Json[]).map((c) => String(c['image'])));
   assert.ok(
     images.includes(
-      'registry.example.com/platform/vulnfleet-api:0.8.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      'registry.example.com/platform/vulnfleet-api:0.9.0@sha256:0000000000000000000000000000000000000000000000000000000000000001',
     ),
   );
   pass('full: images pinned by tag and digest');
@@ -592,6 +592,12 @@ function checkSbom(minimalManifests: Manifest[], fullManifests: Manifest[]): voi
   );
   assert.equal(secretsOff['SECRETS_ENABLED'], 'false');
   pass('secrets: on by default; config.secrets.enabled reaches the ConfigMap');
+  assert.equal(configOf(minimalManifests)['CONFIG_AUDIT_ENABLED'], 'true');
+  const configAuditOff = configOf(
+    render('minimal-values.yaml', ['--set', 'config.configAudit.enabled=false']),
+  );
+  assert.equal(configAuditOff['CONFIG_AUDIT_ENABLED'], 'false');
+  pass('config audit: on by default; config.configAudit.enabled reaches the ConfigMap');
   // The reader RBAC of the monitored clusters lives in deploy/cluster-rbac, not in the chart.
   assert.ok(
     ![...minimalManifests, ...fullManifests].some((m) =>

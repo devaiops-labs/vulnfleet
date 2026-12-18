@@ -14,6 +14,7 @@ export type AuditAction =
   | 'sbom.exported'
   | 'sbom.downloaded'
   | 'secrets.exported'
+  | 'config_audit.exported'
   | 'user.login'
   | 'user.login_failed'
   | 'user.logout'

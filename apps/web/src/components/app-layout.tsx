@@ -2,12 +2,12 @@ import { useState } from 'react';
 import { ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { footerTextOf } from '@vulnfleet/shared';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { RequireAuth } from '@/features/auth/require-auth';
 import { BrandMark, useBranding } from '@/features/branding/branding';
 import { UserMenu } from '@/features/auth/user-menu';
 import { Sidebar } from '@/components/sidebar';
 import { cn } from '@/lib/utils';
+import { APP_VERSION } from '@/lib/version';
 
 const COLLAPSED_KEY = 'vulnfleet.sideMenu';
 
@@ -74,7 +74,6 @@ export function AppLayout() {
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <UserMenu />
-            <ThemeToggle />
           </div>
         </div>
       </header>
@@ -112,10 +111,19 @@ export function AppLayout() {
           </div>
           <div
             className={cn(
-              'hidden border-t py-2 lg:flex',
-              iconsOnly ? 'justify-center' : 'justify-end px-3',
+              'flex items-center border-t py-2',
+              iconsOnly ? 'justify-center' : 'justify-between gap-2 pr-3 pl-4',
             )}
           >
+            {!iconsOnly && (
+              <span
+                data-testid="app-version"
+                className="truncate text-xs text-muted-foreground tabular-nums"
+                title={`Version ${APP_VERSION}`}
+              >
+                v{APP_VERSION}
+              </span>
+            )}
             <button
               type="button"
               aria-label={iconsOnly ? 'Expand menu' : 'Collapse menu'}
@@ -125,7 +133,7 @@ export function AppLayout() {
               onClick={() => {
                 setCollapsed(!collapsed);
               }}
-              className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="hidden rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground lg:block"
             >
               {iconsOnly ? (
                 <ChevronsRight aria-hidden className="size-4" />
