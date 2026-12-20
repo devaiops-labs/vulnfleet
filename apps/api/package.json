@@ -52,7 +52,7 @@
     "smtp-server": "^3.22.0",
     "supertest": "^7.3.2",
     "testcontainers": "^12.2.3",
-    "typescript": "~6.0.3",
+    "typescript": "~7.0.2",
     "unplugin-swc": "^2.0.0"
   },
   "files": [
