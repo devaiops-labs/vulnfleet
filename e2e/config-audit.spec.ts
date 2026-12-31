@@ -143,7 +143,7 @@ test.describe('Config Audit area (web build, API mocked)', () => {
     await nav.getByRole('button', { name: 'Config Audit' }).click();
     const group = nav.getByRole('list', { name: 'Config Audit' });
     await group.getByRole('link', { name: 'Misconfigurations' }).click();
-    await expect(page.getByText('Privileged container')).toBeVisible();
+    await expect(page.getByText('Privileged container', { exact: true })).toBeVisible();
     await expect(page.getByTestId('config-audit-totals')).toContainText('Failed checks');
     await group.getByRole('link', { name: 'Resources' }).click();
     await expect(page.getByRole('link', { name: 'payments-api-7d9f8b6c5' })).toHaveAttribute(

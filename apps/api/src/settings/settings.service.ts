@@ -43,12 +43,27 @@ export function toSuppressionDto(record: SuppressionRecord, now: Date): Suppress
   return {
     id: record.id,
     vulnerabilityId: record.vulnerabilityId,
+    clusterId: record.clusterId,
+    clusterName: record.cluster?.name ?? null,
+    namespace: record.namespace,
+    image: record.image,
+    packageName: record.packageName,
     expiresAt: record.expiresAt.toISOString(),
     description: record.description,
     active: record.expiresAt.getTime() > now.getTime(),
     createdAt: record.createdAt.toISOString(),
     createdBy: record.createdBy,
     updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+/** Scope of a suppression in audit records; null is "any". */
+function scopeOf(row: SuppressionRecord) {
+  return {
+    cluster: row.cluster?.name ?? null,
+    namespace: row.namespace,
+    image: row.image,
+    package: row.packageName,
   };
 }
 
@@ -143,10 +158,17 @@ export class SettingsService {
     now = new Date(),
   ): Promise<SuppressionDto> {
     const expiresAt = validExpiry(input.expiresAt, now);
+    if (input.clusterId !== null && !(await this.settings.clusterExists(input.clusterId))) {
+      throw new ValidationFailedException([{ path: 'clusterId', message: 'Unknown cluster' }]);
+    }
     try {
       const row = await this.settings.createSuppression({
         id: randomUUID(),
         vulnerabilityId: input.vulnerabilityId,
+        clusterId: input.clusterId,
+        namespace: input.namespace,
+        image: input.image,
+        packageName: input.packageName,
         expiresAt,
         description: input.description,
         createdById: context.principal.userId,
@@ -154,6 +176,7 @@ export class SettingsService {
       });
       await this.record(context, 'suppression.created', 'suppression', row.id, {
         vulnerabilityId: row.vulnerabilityId,
+        scope: scopeOf(row),
         expiresAt: row.expiresAt.toISOString(),
         description: row.description,
       });
@@ -161,7 +184,7 @@ export class SettingsService {
     } catch (error) {
       if (error instanceof SuppressionExistsError) {
         throw new ConflictException(
-          `${input.vulnerabilityId} is already suppressed: edit its suppression instead`,
+          `${input.vulnerabilityId} is already suppressed with this scope: edit its suppression instead`,
         );
       }
       throw error;
@@ -181,6 +204,7 @@ export class SettingsService {
     const row = await this.settings.updateSuppression(id, data, context.principal.userId);
     await this.record(context, 'suppression.updated', 'suppression', id, {
       vulnerabilityId: row.vulnerabilityId,
+      scope: scopeOf(row),
       changes: {
         ...(data.expiresAt
           ? { expiresAt: { from: before.expiresAt.toISOString(), to: row.expiresAt.toISOString() } }
@@ -198,6 +222,7 @@ export class SettingsService {
     await this.settings.deleteSuppression(id);
     await this.record(context, 'suppression.deleted', 'suppression', id, {
       vulnerabilityId: row.vulnerabilityId,
+      scope: scopeOf(row),
       expiresAt: row.expiresAt.toISOString(),
     });
   }

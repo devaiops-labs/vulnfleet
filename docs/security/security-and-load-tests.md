@@ -70,3 +70,12 @@ for the vulnerabilities list. The load test stays in the repository to measure t
 Reproduce: `LOAD_CLUSTERS=20 LOAD_VUS=30 LOAD_DURATION=60s pnpm test:load`.
 `LOAD_DATABASE_URL` reuses a seeded database between runs. Results go to
 `apps/api/test/load/results/` (not committed).
+
+Update for 0.10.0 (2026-12-31): `pnpm audit` reports no known vulnerabilities, development
+dependencies included. Two pnpm overrides fix transitive packages: `mysql2` (high, SQL
+injection, pulled in by the Prisma CLI of the migrate image; Vulnfleet only talks to
+PostgreSQL) and `minimatch` (moderate, development only). API tokens are covered by
+`api-tokens.integration.test.ts` (stored as a hash, never listed, scope of the groups, expiry,
+deletion, no writes, no System area) and by the route inventory, which lists every route open
+to a token: a new one fails the test until it is reviewed. Scoped suppressions are covered by
+`scoped-suppressions.integration.test.ts`.

@@ -43,7 +43,7 @@ import {
   type UpdateVulnerabilitySettingsInput,
   type VulnerabilitySettingsDto,
 } from '@vulnfleet/shared';
-import { CurrentPrincipal, PlatformAdminOnly } from '../auth/auth.decorators.js';
+import { AllowApiToken, CurrentPrincipal, PlatformAdminOnly } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
 import { SettingsService } from './settings.service.js';
@@ -52,6 +52,7 @@ const CSRF = { name: 'X-Vulnfleet-CSRF', description: 'Must be "1"', required: t
 
 /** For every signed-in user: the dashboard shows only the counted severities. */
 @ApiTags('settings')
+@AllowApiToken()
 @Controller('settings')
 export class SettingsController {
   constructor(@Inject(SettingsService) private readonly settings: SettingsService) {}
@@ -107,7 +108,7 @@ export class SuppressionsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Suppress a vulnerability until a date' })
+  @ApiOperation({ summary: 'Suppress a vulnerability until a date, everywhere or in one scope' })
   @ApiHeader(CSRF)
   @ApiBody({ schema: openApiSchema(createSuppressionSchema, 'input') })
   @ApiResponse({ status: 201, schema: openApiSchema(suppressionSchema) })

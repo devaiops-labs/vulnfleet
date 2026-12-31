@@ -25,7 +25,7 @@ import {
 import type { Request, Response } from 'express';
 import { AccessScopeService } from '../access/access-scope.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { CurrentPrincipal } from '../auth/auth.decorators.js';
+import { AllowApiToken, CurrentPrincipal } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { sendPdf } from '../common/pdf.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
@@ -37,6 +37,7 @@ import { SbomService, toSbomComponentDto } from './sbom.service.js';
  * resolves the caller's AccessScope first; data outside it is invisible.
  */
 @ApiTags('sbom')
+@AllowApiToken()
 @Controller('sbom')
 export class SbomController {
   constructor(

@@ -82,3 +82,12 @@ access to nothing.
   metadata address is not caught. The setting is restricted to platform admins.
 - The Helm chart's `oidc.*` values are deprecated (import only). The api's egress to the
   identity provider is opened by `networkPolicy.oidc.to` alone.
+
+## Update (0.10.0)
+
+With automatic redirect, the browser shows a full-page loading screen (branding, progress,
+"Redirecting to sign-in") until Keycloak opens, instead of the sign-in card. The menu and
+header no longer appear before the session is checked. When the redirect takes more than 6
+seconds, the screen offers a link to continue and, with local sign-in on, the local form.
+Nothing changes after a sign-out or a failed sign-in: the sign-in card is shown, without
+redirecting.

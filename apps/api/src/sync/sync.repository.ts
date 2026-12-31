@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import {
   excludedNamespacesOf,
   isCounted,
+  scopedSuppressionsOf,
   type VulnerabilityPolicy,
 } from '../settings/vulnerability-policy.js';
 import type { CatalogEntry, NormalizedReport, ReportKey } from './trivy-report.js';
@@ -207,14 +208,18 @@ export class SyncRepository {
     runId: string,
     report: NormalizedReport,
     now: Date,
-    policy: Pick<VulnerabilityPolicy, 'severities' | 'suppressed' | 'excludedNamespaces'>,
+    policy: Pick<
+      VulnerabilityPolicy,
+      'severities' | 'suppressed' | 'scopedSuppressions' | 'excludedNamespaces'
+    >,
   ): Promise<number> {
     // Cluster-scoped reports ('' namespace) are never excluded.
     const excluded =
       report.namespace !== '' && excludedNamespacesOf(policy, clusterId).includes(report.namespace);
+    const location = { clusterId, namespace: report.namespace, image: report.image };
     const findings = report.findings.map((finding) => ({
       ...finding,
-      counted: !excluded && isCounted(policy, finding),
+      counted: !excluded && isCounted(policy, finding, location),
     }));
     const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
     let fixable = 0;
@@ -332,6 +337,32 @@ export class SyncRepository {
         UPDATE vulnerability_reports SET excluded = NOT excluded
         WHERE "clusterId" = ${clusterId}::uuid
           AND excluded <> (namespace <> '' AND namespace = ANY(${excluded}::text[]))`;
+      // Same rule as isCounted(). CASE: the correlated check only runs for the few findings
+      // whose vulnerability has a scoped suppression.
+      const scoped = scopedSuppressionsOf(policy, clusterId);
+      const suppressedInScope =
+        scoped.length === 0
+          ? Prisma.sql`false`
+          : Prisma.sql`CASE
+              WHEN upper(f."vulnerabilityId") = ANY(${[...new Set(scoped.map((s) => s.vulnerabilityId))]}::text[])
+              THEN EXISTS (
+                SELECT 1
+                FROM unnest(
+                  ${scoped.map((s) => s.vulnerabilityId)}::text[],
+                  ${scoped.map((s) => s.namespace)}::text[],
+                  ${scoped.map((s) => s.image)}::text[],
+                  ${scoped.map((s) => s.packageName)}::text[]
+                ) AS s(vulnerability, namespace, image, package)
+                CROSS JOIN LATERAL (
+                  SELECT concat_ws('/', NULLIF(i.registry, ''), i.repository) AS name, i.tag
+                  FROM images i WHERE i.id = r."imageId"
+                ) img
+                WHERE s.vulnerability = upper(f."vulnerabilityId")
+                  AND (s.namespace IS NULL OR s.namespace = f.namespace)
+                  AND (s.image IS NULL OR s.image = img.name
+                       OR (img.tag <> '' AND s.image = img.name || ':' || img.tag))
+                  AND (s.package IS NULL OR s.package = f."packageName"))
+              ELSE false END`;
       const changed = await tx.$executeRaw`
         UPDATE findings f SET counted = NOT f.counted
         FROM vulnerability_reports r
@@ -340,7 +371,8 @@ export class SyncRepository {
             f.severity = ANY(${policy.severities}::"Severity"[])
             AND NOT r.superseded
             AND NOT r.excluded
-            AND upper(f."vulnerabilityId") <> ALL(${policy.suppressed}::text[]))`;
+            AND upper(f."vulnerabilityId") <> ALL(${policy.suppressed}::text[])
+            AND NOT ${suppressedInScope})`;
       await tx.$executeRaw`
         UPDATE vulnerability_reports r SET
           "criticalCount" = c.critical, "highCount" = c.high, "mediumCount" = c.medium,

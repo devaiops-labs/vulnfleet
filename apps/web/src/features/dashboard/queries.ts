@@ -153,6 +153,30 @@ export function useImages(params: ListParams) {
   });
 }
 
+/**
+ * Image names to suggest while typing: each image without its tag (every tag) and, once
+ * something is typed, with it.
+ */
+export function useImageSuggestions(q: string, clusterId?: string): string[] {
+  const images = useQuery({
+    queryKey: ['images', 'suggestions', q, clusterId ?? null],
+    queryFn: ({ signal }) =>
+      fetchJson(
+        `/api/v1/images${toQueryString({ pageSize: 20, q: q || undefined, clusterId })}`,
+        imageListSchema,
+        { signal },
+      ),
+    placeholderData: keepPreviousData,
+  });
+  const names = new Set<string>();
+  for (const { registry, repository, tag } of images.data?.items ?? []) {
+    const name = registry ? `${registry}/${repository}` : repository;
+    names.add(name);
+    if (q && tag) names.add(`${name}:${tag}`);
+  }
+  return [...names].sort();
+}
+
 /** One image in scope; 404 (ApiError) when it does not exist or is outside the scope. */
 export function useImage(id: string | undefined) {
   return useQuery({

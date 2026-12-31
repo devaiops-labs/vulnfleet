@@ -1,6 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   adminEmailSettingsSchema,
+  apiTokenListSchema,
+  createdApiTokenSchema,
+  type CreateApiTokenInput,
   adminSsoSettingsSchema,
   emailStatusSchema,
   emailTestResultSchema,
@@ -257,5 +260,36 @@ export function useSendFindingsReport() {
   return useMutation({
     mutationFn: (input: SendFindingsReportBody) =>
       sendJson('POST', '/api/v1/findings/email', input, findingsReportResultSchema),
+  });
+}
+
+// ─── API tokens (docs/adr/0026) ──────────────────────────────────
+
+const API_TOKENS_KEY = ['admin', 'api-tokens'] as const;
+
+export function useApiTokens() {
+  return useQuery({
+    queryKey: API_TOKENS_KEY,
+    queryFn: ({ signal }) => fetchJson('/api/v1/admin/api-tokens', apiTokenListSchema, { signal }),
+  });
+}
+
+export function useCreateApiToken() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateApiTokenInput) =>
+      sendJson('POST', '/api/v1/admin/api-tokens', input, createdApiTokenSchema),
+    onSuccess: () => client.invalidateQueries({ queryKey: API_TOKENS_KEY }),
+    // The answer carries the token: drop it as soon as the page stops showing it.
+    gcTime: 0,
+  });
+}
+
+export function useDeleteApiToken() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      sendJson('DELETE', `/api/v1/admin/api-tokens/${encodeURIComponent(id)}`),
+    onSuccess: () => client.invalidateQueries({ queryKey: API_TOKENS_KEY }),
   });
 }

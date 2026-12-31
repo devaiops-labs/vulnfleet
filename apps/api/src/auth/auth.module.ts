@@ -2,6 +2,7 @@ import { Inject, Module, type OnApplicationBootstrap } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { AdminSsoController } from '../sso/sso.controller.js';
 import { SsoSettingsService } from '../sso/sso-settings.service.js';
+import { ApiTokensModule } from '../api-tokens/api-tokens.module.js';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
@@ -10,7 +11,7 @@ import { OidcFlowsRepository } from './oidc-flows.repository.js';
 import { OidcService } from './oidc.service.js';
 
 @Module({
-  imports: [UsersModule],
+  imports: [UsersModule, ApiTokensModule],
   controllers: [AuthController, AdminSsoController],
   providers: [
     AuthGuard,

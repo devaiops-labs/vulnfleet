@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, shouldRedirectToSso } from '@/routes/login-page';
+import { REDIRECT_HELP_DELAY_MS } from '@/features/auth/auth-screen';
 import { mockApi, unauthorized } from './mock-api';
 import { renderRoute } from './render';
 
@@ -40,8 +41,55 @@ describe('sign-in page with single sign-on', () => {
     await waitFor(() => {
       expect(assign).toHaveBeenCalledWith('/api/v1/auth/oidc/login?returnTo=%2Ffindings');
     });
-    expect(screen.getByRole('status')).toHaveTextContent('Redirecting to single sign-on');
+    // A full-page wait instead of the sign-in card (0.10.0).
+    expect(screen.getByRole('heading', { name: 'Redirecting to sign-in' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('your organization’s sign-in page');
+    expect(screen.queryByRole('link', { name: 'Use company login' })).not.toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Local account' })).not.toBeInTheDocument();
+  });
+
+  it('never shows the sign-in card or the application on the way to the provider', async () => {
+    const assign = vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+    mockApi({ '/api/v1/auth/me': unauthorized, '/api/v1/auth/config': autoRedirectConfig });
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => {
+      if (screen.queryByRole('navigation', { name: 'Main' })) seen.add('menu');
+      if (screen.queryByRole('heading', { name: 'Sign in' })) seen.add('card');
+      if (screen.queryByRole('link', { name: 'Use company login' })) seen.add('card');
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    renderRoute('/findings?severity=CRITICAL');
+    await waitFor(() => {
+      expect(assign).toHaveBeenCalledWith(
+        '/api/v1/auth/oidc/login?returnTo=%2Ffindings%3Fseverity%3DCRITICAL',
+      );
+    });
+    observer.disconnect();
+    expect([...seen]).toEqual([]);
+  });
+
+  it('offers other ways in when the redirect takes long', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.spyOn(browser, 'assign').mockImplementation(() => undefined);
+      mockApi({ '/api/v1/auth/me': unauthorized, '/api/v1/auth/config': autoRedirectConfig });
+      renderRoute('/login?returnTo=%2Ffindings');
+      await screen.findByRole('heading', { name: 'Redirecting to sign-in' });
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(REDIRECT_HELP_DELAY_MS);
+      });
+      expect(screen.getByRole('link', { name: 'Continue to sign-in' })).toHaveAttribute(
+        'href',
+        '/api/v1/auth/oidc/login?returnTo=%2Ffindings',
+      );
+      expect(screen.getByRole('link', { name: 'Sign in with a local account' })).toHaveAttribute(
+        'href',
+        '/login?local=1&returnTo=%2Ffindings',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a way in for local accounts: /login?local=1', async () => {

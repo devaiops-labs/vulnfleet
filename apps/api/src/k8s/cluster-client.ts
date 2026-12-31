@@ -84,7 +84,7 @@ function createGuardedLookup(policy: AddressPolicy): LookupFunction {
 }
 
 function statusMessage(body: unknown): string | undefined {
-  let parsed: unknown = body;
+  let parsed = body;
   if (typeof body === 'string') {
     try {
       parsed = JSON.parse(body);

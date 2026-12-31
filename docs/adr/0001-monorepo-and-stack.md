@@ -11,7 +11,7 @@ Several "latest" versions turned out to be incompatible with each other in Novem
 
 ## Decision
 
-- pnpm workspaces (`apps/*`, `packages/*`), pnpm 12.30.1 pinned through `packageManager`
+- pnpm workspaces (`apps/*`, `packages/*`), pnpm 12.31.0 pinned through `packageManager`
   and installed explicitly in images (Node 25+ no longer bundles Corepack).
 - Node.js 26 LTS (26.13.1 at the time of writing) locally and in images.
 - **TypeScript 6.0**, not 7.0: `typescript-eslint` 8.x supports TypeScript `<6.1` and
@@ -34,3 +34,9 @@ Several "latest" versions turned out to be incompatible with each other in Novem
 
 Version constraints are documented here; upgrades to TypeScript 7 and Prisma 8 are
 deliberate future changes. The lockfile pins every resolved version.
+
+## Update (0.10.0)
+
+Checked again on 2026-12-31. TypeScript stays on 6.0: `typescript-eslint` 8.79 supports
+TypeScript below 6.1. Prisma stays on 7.10.1: the Prisma 8 CLI (8.0.1) came out on 2026-12-22,
+but the latest `@prisma/client` and `@prisma/adapter-pg` are still 7.10.1.

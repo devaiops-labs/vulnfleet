@@ -15,4 +15,13 @@ export class GrantsRepository implements GrantSource {
       distinct: ['clusterId', 'namespace'],
     });
   }
+
+  /** Every grant of every group the API token is limited to (docs/adr/0026). */
+  grantsForApiToken(tokenId: string): Promise<readonly Grant[]> {
+    return this.prisma.grant.findMany({
+      where: { group: { apiTokens: { some: { tokenId } } } },
+      select: { clusterId: true, namespace: true },
+      distinct: ['clusterId', 'namespace'],
+    });
+  }
 }

@@ -19,7 +19,7 @@ import { errorMessage } from '@/lib/api';
 import { formatRelative } from '@/lib/format';
 
 const ALL_CLUSTERS = '*';
-const selectClass =
+export const selectClass =
   'h-9 w-full rounded-md border bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring';
 
 const labelOf = (exclusion: NamespaceExclusionDto) =>

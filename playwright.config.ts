@@ -25,7 +25,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: '**/rate-limit.spec.ts',
       use: { ...devices['Desktop Chrome'], ...(channel ? { channel } : {}) },
     },
+    // Exhausts the sign-in limit on purpose: after the specs that sign in.
+    { name: 'rate-limit', testMatch: '**/rate-limit.spec.ts', dependencies: ['chromium'] },
   ],
 });

@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -8,6 +8,8 @@ import { clusterSetupScript } from '@/features/admin/cluster-setup-script';
 // A fake kubectl: the script runs end to end without a cluster.
 const FAKE_KUBECTL = `#!/bin/sh
 case "$*" in
+  *"get crd"*) [ -z "$NO_OPERATOR" ] || { echo 'NotFound' >&2; exit 1; } ;;
+  *"get clusterrolebinding"*) printf '%s' "$PREVIOUS_NAMESPACE" ;;
   *"get namespace"*) exit 1 ;;
   *"apply -f -"*) cat > "$FAKE_DIR/applied.yaml"; echo applied ;;
   *"jsonpath={.data.token}"*) printf 'dG9rZW4tYWJj' ;;
@@ -54,12 +56,43 @@ describe.skipIf(process.platform === 'win32' || shells.length === 0)(
       const calls = readFileSync(join(dir, 'calls.log'), 'utf8');
       expect(calls).toContain('kubectl config use-context prod-eu');
       expect(calls).toContain('kubectl create namespace security');
+      expect(output).not.toContain('NOTE:');
+      rmSync(join(dir, 'calls.log'));
+    });
+
+    it.each(shells)('changes nothing without the Trivy Operator (%s)', (shell) => {
+      const file = join(dir, `missing-${shell}.sh`);
+      writeFileSync(file, clusterSetupScript('prod-eu', 'trivy-system'));
+      rmSync(join(dir, 'applied.yaml'), { force: true });
+      const result = spawnSync(shell, [file], {
+        env: { ...env, NO_OPERATOR: '1' },
+        encoding: 'utf8',
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Trivy Operator > Installation');
+      expect(existsSync(join(dir, 'applied.yaml'))).toBe(false);
+      expect(readFileSync(join(dir, 'calls.log'), 'utf8')).not.toContain('create namespace');
+      rmSync(join(dir, 'calls.log'));
+    });
+
+    it.each(shells)('warns when access moves from another namespace (%s)', (shell) => {
+      const file = join(dir, `moved-${shell}.sh`);
+      writeFileSync(file, clusterSetupScript('prod-eu', 'trivy-system'));
+      const run = (previous: string) =>
+        execFileSync(shell, [file], {
+          env: { ...env, PREVIOUS_NAMESPACE: previous },
+          encoding: 'utf8',
+        });
+      expect(run('vulnfleet-system')).toContain(
+        'access moved from namespace vulnfleet-system to trivy-system',
+      );
+      expect(run('trivy-system')).not.toContain('NOTE:');
       rmSync(join(dir, 'calls.log'));
     });
 
     it.each(shells)('stops with a clear message when CONTEXT is empty (%s)', (shell) => {
       const file = join(dir, `empty-${shell}.sh`);
-      writeFileSync(file, clusterSetupScript('', 'vulnfleet-system'));
+      writeFileSync(file, clusterSetupScript('', 'trivy-system'));
       const result = spawnSync(shell, [file], { env, encoding: 'utf8' });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Set CONTEXT first');

@@ -93,3 +93,9 @@ Config audit ([ADR 0024](0024-config-audit-reports.md)) follows this layout too:
 Config Audit** and a **Config Audit** group (Misconfigurations, Resources) between Exposed
 Secrets and System. Config audit is about Kubernetes resources, not images, so the image page
 gets no tab for it. The bottom of the side menu shows the release next to the collapse arrow.
+
+## Update (0.10.0)
+
+A **Trivy Operator** group (About, Installation) sits between Config Audit and System. It is
+documentation, visible to every signed-in user, and has no overview because it shows no report
+data.

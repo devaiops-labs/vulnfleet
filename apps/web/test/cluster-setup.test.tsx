@@ -25,9 +25,10 @@ describe('cluster setup script', () => {
       .filter((line) => !line.startsWith('#'))
       .join('\n')
       .split(/^---$/m)
-      .map((doc) => doc.trim())
-      .filter((doc) => !doc.includes('kind: Namespace'));
-    const expected = documents.join('\n---\n').replaceAll('vulnfleet-system', '${NAMESPACE}');
+      .map((doc) => doc.trim());
+    // The namespace belongs to the Trivy Operator: deleting the file must not delete it.
+    expect(file).not.toContain('kind: Namespace');
+    const expected = documents.join('\n---\n').replaceAll('trivy-system', '${NAMESPACE}');
     expect(READER_MANIFEST).toBe(expected);
   });
 
@@ -50,7 +51,7 @@ describe('cluster setup script', () => {
   });
 
   it('validates namespaces as DNS labels', () => {
-    expect(isValidNamespace('vulnfleet-system')).toBe(true);
+    expect(isValidNamespace('trivy-system')).toBe(true);
     expect(isValidNamespace('Vulnfleet')).toBe(false);
     expect(isValidNamespace('-x')).toBe(false);
     expect(isValidNamespace('a'.repeat(64))).toBe(false);
@@ -58,6 +59,22 @@ describe('cluster setup script', () => {
 });
 
 describe('register cluster setup commands', () => {
+  it('says that the Trivy Operator must be there first and links to its installation', async () => {
+    mockApi({ '/api/v1/admin/clusters': page([]) });
+    renderRoute('/system/clusters');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Register cluster' }));
+    const note = screen.getByRole('note', { name: 'Before you start' });
+    expect(note).toHaveTextContent('The Trivy Operator must already be running in the cluster.');
+    expect(within(note).getByRole('link')).toHaveAttribute('href', '/trivy-operator/install');
+    await user.click(screen.getByRole('button', { name: 'Show setup commands' }));
+    const panel = screen.getByRole('region', { name: 'Setup commands' });
+    expect(within(panel).getByLabelText('Namespace')).toHaveValue('trivy-system');
+    expect(within(panel).getByLabelText('Setup script')).toHaveTextContent(
+      'NAMESPACE="trivy-system"',
+    );
+  });
+
   it('fills the script from the fields and copies it', async () => {
     mockApi({ '/api/v1/admin/clusters': page([]) });
     renderRoute('/system/clusters');

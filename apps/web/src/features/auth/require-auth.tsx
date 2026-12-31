@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router';
+import { AuthScreen } from './auth-screen';
 import { useCurrentUser } from './queries';
 
 /** Path of the login page that brings the user back here afterwards. */
@@ -16,11 +17,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const me = useCurrentUser();
   const location = useLocation();
   if (me.isPending) {
-    return (
-      <p role="status" className="py-8 text-sm text-muted-foreground">
-        Checking your session…
-      </p>
-    );
+    return <AuthScreen title="Checking your session…" />;
   }
   if (me.data === null) {
     return <Navigate to={loginPath(location.pathname, location.search)} replace />;

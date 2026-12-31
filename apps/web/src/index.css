@@ -102,6 +102,15 @@
   --color-sev-unknown: var(--sev-unknown);
   --color-series-1: var(--series-1);
   --color-chart-grid: var(--chart-grid);
+  --animate-auth-progress: auth-progress 1.4s ease-in-out infinite;
+  @keyframes auth-progress {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

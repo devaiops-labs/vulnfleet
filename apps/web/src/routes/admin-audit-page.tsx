@@ -17,6 +17,7 @@ const ACTIONS = [
   { value: 'branding.', label: 'Branding' },
   { value: 'settings.', label: 'Severity levels' },
   { value: 'suppression.', label: 'Suppressions' },
+  { value: 'api_token.', label: 'API tokens' },
   { value: 'report.', label: 'Reports (email and PDF)' },
   { value: 'sbom.', label: 'SBOM exports and downloads' },
   { value: 'secrets.', label: 'Exposed secret exports' },

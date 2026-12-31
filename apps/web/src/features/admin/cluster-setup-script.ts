@@ -4,7 +4,8 @@
  * user picks, and prints the three values the form needs. Nothing is written to disk.
  */
 
-export const DEFAULT_SETUP_NAMESPACE = 'vulnfleet-system';
+/** The namespace the Trivy Operator is installed in: Vulnfleet does not need its own. */
+export const DEFAULT_SETUP_NAMESPACE = 'trivy-system';
 
 const NAMESPACE_PATTERN = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 
@@ -18,7 +19,7 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The objects of deploy/cluster-rbac/vulnfleet-reader.yaml, except the Namespace. */
+/** The objects of deploy/cluster-rbac/vulnfleet-reader.yaml. */
 export const READER_MANIFEST = `apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -92,19 +93,27 @@ set -eu
 # 1. Select the cluster
 kubectl config use-context "$CONTEXT"
 
-# 2. Namespace (created only if it does not exist)
-if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
-  kubectl create namespace "$NAMESPACE"
-  kubectl label namespace "$NAMESPACE" app.kubernetes.io/part-of=vulnfleet
+# 2. The Trivy Operator must already be installed: Vulnfleet only reads its reports
+if ! kubectl get crd vulnerabilityreports.aquasecurity.github.io >/dev/null; then
+  echo "Could not find the Trivy Operator in this cluster (see the kubectl error above)." >&2
+  echo "Install it first: Trivy Operator > Installation in Vulnfleet. Nothing was changed." >&2
+  exit 1
 fi
 
-# 3. ServiceAccount, read-only ClusterRole, binding and long-lived token Secret
+# 3. Namespace: the Trivy Operator's by default (created only if it does not exist)
+if ! kubectl get namespace "$NAMESPACE" >/dev/null 2>&1; then
+  kubectl create namespace "$NAMESPACE"
+fi
+# Where this cluster was set up before, if it was
+PREVIOUS=$(kubectl get clusterrolebinding vulnfleet-reader -o jsonpath='{.subjects[0].namespace}' 2>/dev/null || true)
+
+# 4. ServiceAccount, read-only ClusterRole, binding and long-lived token Secret
 #    (same objects as deploy/cluster-rbac/vulnfleet-reader.yaml)
 kubectl apply -f - <<EOF
 ${READER_MANIFEST}
 EOF
 
-# 4. Wait until the control plane fills in the token and the CA
+# 5. Wait until the control plane fills in the token and the CA
 TOKEN=""
 CA=""
 tries=0
@@ -121,7 +130,7 @@ if [ -z "$TOKEN" ] || [ -z "$CA" ]; then
 fi
 SERVER=$(kubectl config view --minify --context "$CONTEXT" -o jsonpath='{.clusters[0].cluster.server}')
 
-# 5. Check the permissions: yes, yes, yes, yes, yes, yes, yes, no, no
+# 6. Check the permissions: yes, yes, yes, yes, yes, yes, yes, no, no
 SA="system:serviceaccount:$NAMESPACE:vulnfleet-reader"
 echo "list vulnerabilityreports:        $(kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as="$SA" || true)"
 echo "list clustervulnerabilityreports: $(kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as="$SA" || true)"
@@ -133,7 +142,7 @@ echo "list clusterconfigauditreports:   $(kubectl auth can-i list clusterconfiga
 echo "list secrets:                     $(kubectl auth can-i list secrets -A --as="$SA" || true)"
 echo "list pods:                        $(kubectl auth can-i list pods -A --as="$SA" || true)"
 
-# 6. Values for the Register cluster form
+# 7. Values for the Register cluster form
 echo
 echo "===== API server URL ====="
 echo "$SERVER"
@@ -145,6 +154,11 @@ echo "===== ServiceAccount token ====="
 printf '%s' "$TOKEN" | base64 -d
 echo
 echo
+if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$NAMESPACE" ]; then
+  echo "NOTE: access moved from namespace $PREVIOUS to $NAMESPACE. If the cluster is already"
+  echo "registered, replace its token in Vulnfleet now: the previous one can no longer read reports."
+  echo
+fi
 echo "Paste the values into Vulnfleet, then clear the terminal: the token is a credential."
 )
 `;

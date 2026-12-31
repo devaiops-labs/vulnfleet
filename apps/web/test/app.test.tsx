@@ -14,10 +14,10 @@ const baseRoutes = {
 };
 
 describe('application shell', () => {
-  it('shows the product name, tagline, and main navigation', () => {
+  it('shows the product name, tagline, and main navigation', async () => {
     mockApi(baseRoutes);
     renderRoute('/');
-    expect(screen.getByRole('link', { name: `${BRAND.name} home` })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: `${BRAND.name} home` })).toBeInTheDocument();
     expect(screen.getByTestId('tagline')).toHaveTextContent(BRAND.tagline);
     // Side menu: groups that expand in place. Overview, the group of this page, is open.
     const nav = screen.getByRole('navigation', { name: 'Main' });
@@ -44,11 +44,11 @@ describe('application shell', () => {
     expect(screen.getByText(/not affiliated with Aqua Security/)).toBeInTheDocument();
   });
 
-  it('collapses the side menu to icons with the arrow, and remembers it', () => {
+  it('collapses the side menu to icons with the arrow, and remembers it', async () => {
     window.localStorage.removeItem('vulnfleet.sideMenu');
     mockApi(baseRoutes);
     renderRoute('/');
-    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
     expect(within(nav).getByRole('list', { name: 'Overview' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse menu' }));
     expect(window.localStorage.getItem('vulnfleet.sideMenu')).toBe('collapsed');

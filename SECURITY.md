@@ -5,10 +5,10 @@ security reports seriously.
 
 ## Supported versions
 
-| Version                | Supported          |
-| ---------------------- | ------------------ |
-| Latest release (0.9.x) | Yes                |
-| Older releases         | No; please upgrade |
+| Version                 | Supported          |
+| ----------------------- | ------------------ |
+| Latest release (0.10.x) | Yes                |
+| Older releases          | No; please upgrade |
 
 ## Reporting a vulnerability
 
@@ -18,6 +18,9 @@ requests.**
 Report them privately through GitHub:
 [**Report a vulnerability**](https://github.com/devaiops-labs/vulnfleet/security/advisories/new)
 (repository **Security** tab > **Advisories** > **Report a vulnerability**).
+
+If you cannot use GitHub, write to [devaiopslabs@gmail.com](mailto:devaiopslabs@gmail.com) with "Vulnfleet security" in the
+subject. Do not include tokens, passwords, or other secrets.
 
 Please include:
 

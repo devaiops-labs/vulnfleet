@@ -87,11 +87,11 @@ export const envSchema = z
               code: 'custom',
               message: 'Each entry must be "version:base64key" with a 32-byte key',
             });
-            return z.NEVER;
+            return keys; // refused: an issue was added
           }
           if (keys.has(version)) {
             ctx.addIssue({ code: 'custom', message: `Duplicate key version "${version}"` });
-            return z.NEVER;
+            return keys; // refused: an issue was added
           }
           keys.set(version, key);
         }

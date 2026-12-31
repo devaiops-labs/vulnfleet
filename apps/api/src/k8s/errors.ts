@@ -67,7 +67,7 @@ const TIMEOUT_ERROR_CODES = new Set([
 ]);
 
 function errorCode(error: unknown): string | undefined {
-  let current: unknown = error;
+  let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     const code = (current as Error & { code?: unknown }).code;
     if (typeof code === 'string') return code;
@@ -79,7 +79,7 @@ function errorCode(error: unknown): string | undefined {
 /** Maps low-level errors (undici, TLS, DNS) to a ClusterApiError with a safe message. */
 export function toClusterApiError(error: unknown): ClusterApiError {
   if (error instanceof ClusterApiError) return error;
-  let current: unknown = error;
+  let current = error;
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     if (current instanceof ClusterApiError) return current;
     current = current.cause;

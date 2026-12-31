@@ -52,10 +52,10 @@ export function ClusterSetupCommands({ id }: { id: string }) {
         </h3>
         <p className="text-xs text-muted-foreground">
           Run in a terminal with kubectl and admin access to the cluster (sh, bash or zsh; on
-          Windows, WSL or Git Bash). It selects the context, creates the namespace if it does not
-          exist, applies the read-only ServiceAccount, ClusterRole, binding and token Secret from
-          deploy/cluster-rbac, checks the permissions, and prints the API server URL, CA certificate
-          and token to paste below. Nothing is written to disk.
+          Windows, WSL or Git Bash). It selects the context, checks that the Trivy Operator is
+          installed, applies the read-only ServiceAccount, ClusterRole, binding and token Secret
+          from deploy/cluster-rbac, checks the permissions, and prints the API server URL, CA
+          certificate and token to paste below. Nothing is written to disk.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -78,7 +78,7 @@ export function ClusterSetupCommands({ id }: { id: string }) {
           label="Namespace"
           hint={
             namespaceValid
-              ? 'Created if it does not exist.'
+              ? 'The namespace of the Trivy Operator. Another one is created if it does not exist.'
               : 'Use lowercase letters, digits and hyphens (at most 63).'
           }
         >

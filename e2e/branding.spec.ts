@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { logoPng } from './images.js';
+import { signInAsAlice } from './sign-in.js';
 import { openSystem } from './system.js';
 
 /**
@@ -8,16 +9,6 @@ import { openSystem } from './system.js';
  * Changes the installation's branding, so the file runs serially and resets at the end.
  */
 const CSRF = { 'X-Vulnfleet-CSRF': '1' };
-
-async function signInAsAlice(page: Page) {
-  await page.goto('/login');
-  await page.getByRole('link', { name: /Sign in with Keycloak/ }).click();
-  await page.waitForURL(/keycloak\.localhost:8180/);
-  await page.locator('#username').fill('alice');
-  await page.locator('#password').fill('vulnfleet-dev-only');
-  await page.locator('#kc-login').click();
-  await page.waitForURL((url) => url.port === '8080' && url.pathname === '/');
-}
 
 test.describe.configure({ mode: 'serial' });
 

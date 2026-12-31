@@ -33,6 +33,33 @@ test.describe('single sign-on settings', () => {
     );
   });
 
+  test('automatic redirect shows a loading screen, never the sign-in card', async ({ page }) => {
+    // Only this page sees automatic redirect on: the shared settings are not changed.
+    await page.route('**/api/v1/auth/config', async (route) => {
+      const response = await route.fetch();
+      const config = (await response.json()) as { oidc: Record<string, unknown> };
+      await route.fulfill({
+        response,
+        json: { ...config, oidc: { ...config.oidc, autoRedirect: true } },
+      });
+    });
+    // 204 leaves the browser on the page, as while the provider has not answered yet.
+    const redirects: string[] = [];
+    await page.route('**/api/v1/auth/oidc/login?**', async (route) => {
+      redirects.push(new URL(route.request().url()).search);
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto('/findings');
+    await expect(page.getByRole('heading', { name: 'Redirecting to sign-in' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+    expect(redirects).toEqual(['?returnTo=%2Ffindings']);
+    // It takes long: the page offers to continue by hand.
+    await page.unroute('**/api/v1/auth/oidc/login?**');
+    await page.getByRole('link', { name: 'Continue to sign-in' }).click({ timeout: 10_000 });
+    await page.waitForURL(/keycloak\.localhost:8180/);
+  });
+
   test('a new Keycloak user signs in without any access', async ({ page }) => {
     await page.goto('/login');
     await page.getByRole('link', { name: KEYCLOAK.buttonLabel }).click();

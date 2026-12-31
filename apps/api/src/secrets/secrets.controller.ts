@@ -31,7 +31,7 @@ import {
 import type { Request, Response } from 'express';
 import { AccessScopeService } from '../access/access-scope.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { CurrentPrincipal } from '../auth/auth.decorators.js';
+import { AllowApiToken, CurrentPrincipal } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { sendPdf } from '../common/pdf.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
@@ -44,6 +44,7 @@ import { SecretsService, toSecretFindingDto } from './secrets.service.js';
  * values are never returned: `match` is masked by the collector.
  */
 @ApiTags('secrets')
+@AllowApiToken()
 @Controller('secrets')
 export class SecretsController {
   constructor(

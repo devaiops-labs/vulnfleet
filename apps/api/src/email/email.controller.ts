@@ -39,7 +39,7 @@ import {
   type TestEmailSettingsInput,
   type UpdateEmailSettingsInput,
 } from '@vulnfleet/shared';
-import { CurrentPrincipal, PlatformAdminOnly } from '../auth/auth.decorators.js';
+import { AllowApiToken, CurrentPrincipal, PlatformAdminOnly } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { sendPdf } from '../common/pdf.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
@@ -84,6 +84,7 @@ export class EmailController {
     return this.reports.sendReport(body, { principal, request });
   }
 
+  @AllowApiToken()
   @Get('findings/report.pdf')
   @ApiOperation({
     summary: 'The findings report of one namespace of one cluster, filtered, as a PDF',

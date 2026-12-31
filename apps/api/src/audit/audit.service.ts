@@ -47,7 +47,9 @@ export type AuditAction =
   | 'report.downloaded'
   | 'sso.imported'
   | 'sso.updated'
-  | 'sso.deleted';
+  | 'sso.deleted'
+  | 'api_token.created'
+  | 'api_token.deleted';
 
 /** Keys that must never be written to the audit log, at any depth. */
 const FORBIDDEN_KEYS = /token|secret|password|ciphertext|authorization|cookie/i;

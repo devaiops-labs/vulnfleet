@@ -1,15 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { signInAsAlice } from './sign-in.js';
 import { openSystem } from './system.js';
-
-async function signInAsAlice(page: Page) {
-  await page.goto('/login');
-  await page.getByRole('link', { name: /Sign in with Keycloak/ }).click();
-  await page.waitForURL(/keycloak\.localhost:8180/);
-  await page.locator('#username').fill('alice');
-  await page.locator('#password').fill('vulnfleet-dev-only');
-  await page.locator('#kc-login').click();
-  await page.waitForURL((url) => url.port === '8080' && url.pathname === '/');
-}
 
 /**
  * Vulnerability settings against the compose environment, as alice (promoted to platform
@@ -41,6 +32,17 @@ test.describe('vulnerability settings', () => {
     await expect(row).toContainText('Active');
     await expect(row).toContainText('e2e: risk accepted');
 
+    // The same CVE, once more, only for one package of one namespace.
+    await page.getByRole('button', { name: 'New suppression' }).click();
+    await create.getByLabel('Vulnerability').fill(id);
+    await create.getByLabel('Namespace').fill('payments');
+    await create.getByLabel('Package').fill('openssl');
+    await create.getByRole('button', { name: 'Suppress' }).click();
+    await expect(row).toHaveCount(2);
+    await expect(
+      page.getByRole('button', { name: `Edit ${id} in namespace payments, package openssl` }),
+    ).toBeVisible();
+
     const nav = page.getByRole('navigation', { name: 'Main' });
     await nav.getByRole('button', { name: 'Overview' }).click();
     await nav
@@ -52,7 +54,7 @@ test.describe('vulnerability settings', () => {
 
     await openSystem(page, 'Audit');
     await page.getByLabel('Action').selectOption({ label: 'Suppressions' });
-    await expect(page.getByRole('row').filter({ hasText: id })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: id })).toHaveCount(2);
 
     // Back to the defaults for the other specs; the suppression expires on its own.
     await openSystem(page, 'Severity levels');

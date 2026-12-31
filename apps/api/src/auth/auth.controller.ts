@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpCode,
   HttpStatus,
@@ -142,6 +143,8 @@ export class AuthController {
   @ApiOperation({ summary: 'The signed-in user' })
   @ApiResponse({ status: 200, schema: openApiSchema(currentUserSchema) })
   me(@CurrentPrincipal() principal: Principal): CurrentUserDto {
+    // The guard already refuses API tokens here: a token is not a user.
+    if (principal.provider === 'token') throw new ForbiddenException();
     return {
       id: principal.userId,
       username: principal.label,

@@ -7,6 +7,64 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
+Suppressions that apply only where a risk was accepted, read-only API tokens for automation, a
+loading screen while single sign-on redirects, and Trivy Operator pages with an installation
+guide. Registering a cluster now uses the namespace of the Trivy Operator.
+
+### Added
+
+- **Scoped suppressions** ([ADR 0025](docs/adr/0025-scoped-suppressions.md)): limit a
+  suppression to a cluster, namespace, image (every tag or one), and package. Everything
+  filled in must match; the vulnerability is counted everywhere else. The list shows where
+  each one applies. Existing suppressions keep applying everywhere.
+- **API tokens** ([ADR 0026](docs/adr/0026-api-tokens.md)) in **System > Settings > API
+  tokens**: read-only access to the report areas, CSV, PDF, and SBOM downloads with
+  `Authorization: Bearer vfl_...`. A token has an expiry date (366 days at most), reads every
+  cluster or what its groups are granted, is stored as a hash, and is shown once. API:
+  `/api/v1/admin/api-tokens`. Audited as `api_token.created` and `api_token.deleted`; exports
+  made with a token carry its name.
+- **Loading screen for single sign-on**: with automatic redirect on, a full page with the
+  branding and "Redirecting to sign-in" stays until Keycloak opens, in place of the sign-in
+  card. After 6 seconds it offers links to continue by hand.
+- **Trivy Operator** group in the side menu, for every signed-in user: **About** (what Trivy
+  and the Trivy Operator are, with diagrams) and **Installation** (Helm chart, values to copy
+  and what each does, checks, upgrade, troubleshooting, and removal).
+
+### Changed
+
+- **Register cluster**: the setup commands use the `trivy-system` namespace by default instead
+  of creating `vulnfleet-system`, stop without changing anything when the Trivy Operator is
+  not installed, and warn when the access moves from another namespace. The form says that the
+  operator must be there first and links to its installation.
+- `deploy/cluster-rbac/vulnfleet-reader.yaml` uses `trivy-system` and no longer contains the
+  Namespace, so deleting the file never deletes the Trivy Operator.
+- The header and side menu no longer flash before the sign-in page.
+- When the API cannot be reached, the portal says so without checking the session in a loop.
+- `SECURITY.md`: the supported version is 0.10.x.
+- Contact address of DevAIOps Labs (devaiopslabs@gmail.com) in the README, Code of Conduct,
+  security policy, trademark policy, `package.json`, and chart metadata.
+- README: the demo GIF shows 0.10.0.
+- Dockerfiles: a rebuild with cached layers no longer starts a second dependency install.
+- End-to-end tests: the sign-in limit is tested after the other specs, which share its
+  allowance.
+
+### Security
+
+- Dependencies updated: NestJS 12.8, nodemailer 11, Vite 8.4.6, TanStack Query 5.109,
+  pnpm 12.31, and development tools. `pnpm audit` reports nothing.
+- Transitive `mysql2` (SQL injection; Prisma CLI, migrate image only) and `minimatch` (CPU use;
+  development only) raised to fixed versions.
+
+### Upgrade notes
+
+- The migration only adds columns and tables. Clusters already registered need nothing: no new
+  permissions.
+- Running the new setup commands or manifest on a cluster set up in `vulnfleet-system` moves
+  the access to `trivy-system`, and the token in use stops working. Paste the new token, or
+  keep `vulnfleet-system` ([details](deploy/cluster-rbac/README.md)).
+
 ## [0.9.0] - 2026-12-18
 
 Config audit from the Trivy Operator: the misconfigurations of the Kubernetes resources in
@@ -705,7 +763,8 @@ First public release.
 - **Quality**: unit, integration (Testcontainers), end-to-end (Playwright), Helm, kind, and
   load tests; route inventory test for authentication, authorization, and CSRF.
 
-[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/devaiops-labs/vulnfleet/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/devaiops-labs/vulnfleet/compare/v0.6.1...v0.7.0

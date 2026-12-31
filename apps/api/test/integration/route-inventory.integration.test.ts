@@ -1,5 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ApiTokensService } from '../../src/api-tokens/api-tokens.service.js';
 import { SYSTEM_ACTOR } from '../../src/auth/principal.js';
 import { UsersService } from '../../src/users/users.service.js';
 import { createTestApp, type TestApp } from '../helpers/create-app.js';
@@ -27,6 +28,10 @@ const PUBLIC_ROUTES = new Set([
 const CSRF_EXEMPT = new Set(['POST /api/v1/auth/oidc/backchannel-logout']);
 /** Signs the caller out; checked last so the session stays valid for the other checks. */
 const SIGN_OUT = 'POST /api/v1/auth/logout';
+
+/** Routes a read-only API token may call (docs/adr/0026): report reads, nothing else. */
+const API_TOKEN_ROUTES =
+  /^GET \/api\/v1\/(overview|trends|filter-options|clusters|findings|vulnerabilities|images|sbom|secrets|config-audit|settings\/vulnerabilities)(\/|$)/;
 
 const PUBLIC_URL = 'http://portal.localhost:8080';
 const CSRF = { 'X-Vulnfleet-CSRF': '1' };
@@ -149,6 +154,8 @@ describe('route inventory: authentication, roles, and CSRF on every route', () =
       'POST /api/v1/admin/suppressions',
       'PATCH /api/v1/admin/suppressions/:id',
       'DELETE /api/v1/admin/suppressions/:id',
+      'POST /api/v1/admin/api-tokens',
+      'DELETE /api/v1/admin/api-tokens/:id',
       ...PUBLIC_ROUTES,
     ]) {
       expect(keys).toContain(known);
@@ -220,6 +227,34 @@ describe('route inventory: authentication, roles, and CSRF on every route', () =
     expect(unexpected).toEqual([]);
     // The session survived all of the above.
     await viewer.get('/api/v1/auth/me').expect(200);
+  });
+
+  it('an API token reaches the report reads and no other route', async () => {
+    const { token } = await testApp.app.get(ApiTokensService).create(
+      {
+        name: 'inventory',
+        description: null,
+        allClusters: true,
+        groupIds: [],
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      },
+      {
+        principal: { ...SYSTEM_ACTOR, isPlatformAdmin: true, provider: 'local' },
+        request: { header: () => undefined } as never,
+      },
+    );
+    const unexpected: string[] = [];
+    for (const route of routes) {
+      if (PUBLIC_ROUTES.has(route.key)) continue;
+      const res = await send(testApp.server, route)
+        .set(CSRF)
+        .set('Authorization', `Bearer ${token}`);
+      const refused = res.status === 403 || res.status === 401;
+      if (refused === API_TOKEN_ROUTES.test(route.key)) {
+        unexpected.push(`${route.key} -> ${res.status}`);
+      }
+    }
+    expect(unexpected).toEqual([]);
   });
 
   it('error responses never expose stack traces or internals', async () => {

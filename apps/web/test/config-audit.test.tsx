@@ -152,7 +152,7 @@ describe('Config Audit area', () => {
     mockApi(baseRoutes());
     const user = userEvent.setup();
     renderRoute('/');
-    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
     const overviews = within(nav).getByRole('list', { name: 'Overview' });
     await user.click(await within(overviews).findByRole('link', { name: 'Config Audit' }));
     expect(

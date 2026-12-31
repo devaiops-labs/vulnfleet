@@ -40,6 +40,9 @@ export function useCurrentUser() {
     },
     staleTime: 60_000,
     retry: false,
+    // After a failed check, a component that mounts must not start it over: the layout would
+    // go back to "Checking your session…", unmount that component, and never settle.
+    retryOnMount: false,
   });
 }
 

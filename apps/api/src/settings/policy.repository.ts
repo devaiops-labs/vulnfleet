@@ -13,7 +13,14 @@ export class PolicyRepository {
       this.prisma.settings.findUnique({ where: { id: 1 }, select: { severities: true } }),
       this.prisma.vulnerabilitySuppression.findMany({
         where: { expiresAt: { gt: now } },
-        select: { vulnerabilityId: true, expiresAt: true },
+        select: {
+          vulnerabilityId: true,
+          expiresAt: true,
+          clusterId: true,
+          namespace: true,
+          image: true,
+          packageName: true,
+        },
       }),
       this.prisma.namespaceExclusion.findMany({ select: { clusterId: true, namespace: true } }),
     ]);

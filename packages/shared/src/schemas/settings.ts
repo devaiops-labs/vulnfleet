@@ -56,8 +56,42 @@ const vulnerabilityIdInput = z
 const descriptionInput = z.string().trim().max(500);
 const expiresAtInput = z.iso.datetime({ offset: true });
 
+/** An empty text means "any", like null. */
+const scopeText = (schema: z.ZodType<string>) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    schema.nullable().default(null),
+  );
+
+/**
+ * Image a suppression is limited to: "registry/repository" (every tag) or
+ * "registry/repository:tag", as the portal shows it. Digests are not accepted: they are
+ * only shown for images without a tag.
+ */
+export const SUPPRESSION_IMAGE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
+
 export const createSuppressionSchema = z.strictObject({
   vulnerabilityId: vulnerabilityIdInput,
+  /** Scope (docs/adr/0025): null is "any"; every value given must match. */
+  clusterId: z.uuid().nullable().default(null),
+  namespace: scopeText(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/, 'Must be a namespace name such as payments'),
+  ),
+  image: scopeText(
+    z
+      .string()
+      .trim()
+      .max(500)
+      .regex(
+        SUPPRESSION_IMAGE_PATTERN,
+        'Must be an image such as ghcr.io/acme/api or ghcr.io/acme/api:1.2',
+      ),
+  ),
+  packageName: scopeText(z.string().trim().min(1).max(300)),
   expiresAt: expiresAtInput,
   description: descriptionInput
     .nullable()
@@ -78,6 +112,12 @@ export type UpdateSuppressionInput = z.infer<typeof updateSuppressionSchema>;
 export const suppressionSchema = z.object({
   id: z.uuid(),
   vulnerabilityId: z.string(),
+  /** Scope: null is "any". All null: suppressed everywhere. */
+  clusterId: z.uuid().nullable().default(null),
+  clusterName: z.string().nullable().default(null),
+  namespace: z.string().nullable().default(null),
+  image: z.string().nullable().default(null),
+  packageName: z.string().nullable().default(null),
   expiresAt: z.iso.datetime(),
   description: z.string().nullable(),
   /** False once expiresAt has passed: the vulnerability is counted again. */

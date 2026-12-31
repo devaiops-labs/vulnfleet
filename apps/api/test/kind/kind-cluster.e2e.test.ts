@@ -15,7 +15,7 @@ import { createKubectl, eventually, resolveE2eKubeconfig, type Kubectl } from '.
 const repoFile = (path: string) => new URL(`../../../../${path}`, import.meta.url);
 const fixtureFile = (path: string) => new URL(`../fixtures/${path}`, import.meta.url);
 
-const SA = 'system:serviceaccount:vulnfleet-system:vulnfleet-reader';
+const SA = 'system:serviceaccount:trivy-system:vulnfleet-reader';
 const NAMESPACED = ['payments-api', 'payments-worker', 'shop-cache'];
 const CLUSTER_SCOPED = ['cluster-node'];
 const SBOM_NAMESPACED = ['sbom-payments-api', 'sbom-payments-worker'];
@@ -70,16 +70,17 @@ describe('collection from a kind cluster', () => {
         `crd/${crd}.aquasecurity.github.io`,
       ]);
     }
-    await kubectl.ok(
-      ['apply', '-f', '-'],
-      readFileSync(repoFile('deploy/cluster-rbac/vulnfleet-reader.yaml'), 'utf8'),
-    );
-    for (const namespace of ['payments', 'shop']) {
+    // trivy-system stands for the namespace of an installed Trivy Operator.
+    for (const namespace of ['trivy-system', 'payments', 'shop']) {
       await kubectl.ok(
         ['apply', '-f', '-'],
         JSON.stringify({ apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } }),
       );
     }
+    await kubectl.ok(
+      ['apply', '-f', '-'],
+      readFileSync(repoFile('deploy/cluster-rbac/vulnfleet-reader.yaml'), 'utf8'),
+    );
     for (const name of [
       ...NAMESPACED,
       ...CLUSTER_SCOPED,
@@ -98,7 +99,7 @@ describe('collection from a kind cluster', () => {
         'get',
         'secret',
         '-n',
-        'vulnfleet-system',
+        'trivy-system',
         'vulnfleet-reader-token',
         '-o',
         'jsonpath={.data.token}',

@@ -1,6 +1,6 @@
 import type { Grant } from '../access/access-scope.js';
 
-export type PrincipalProvider = 'dev' | 'local' | 'oidc';
+export type PrincipalProvider = 'dev' | 'local' | 'oidc' | 'token';
 
 /** The authenticated caller of a request. */
 export interface Principal {
@@ -21,6 +21,8 @@ export interface Principal {
    * restricted scopes before groups exist (Phase 4). Present means "not an admin".
    */
   devGrants?: readonly Grant[];
+  /** API tokens only (docs/adr/0026): read-only, never a platform admin. */
+  apiToken?: { readonly id: string; readonly allClusters: boolean };
 }
 
 /** Who did something, for audit records: a principal, the system, or an anonymous attempt. */

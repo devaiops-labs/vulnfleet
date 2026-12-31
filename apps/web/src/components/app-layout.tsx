@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ChevronsLeft, ChevronsRight, Menu, X } from 'lucide-react';
 import { Link, Outlet } from 'react-router';
 import { footerTextOf } from '@vulnfleet/shared';
+import { useCurrentUser } from '@/features/auth/queries';
 import { RequireAuth } from '@/features/auth/require-auth';
 import { BrandMark, useBranding } from '@/features/branding/branding';
 import { UserMenu } from '@/features/auth/user-menu';
@@ -19,7 +20,17 @@ function storedCollapsed(): boolean {
   }
 }
 
+/**
+ * The header and menu only appear for a signed-in user: until the session is checked, and
+ * on the way to the sign-in page, a single full-page screen is shown instead.
+ */
 export function AppLayout() {
+  const me = useCurrentUser();
+  if (me.isPending || me.data === null) return <RequireAuth>{null}</RequireAuth>;
+  return <AppShell />;
+}
+
+function AppShell() {
   const branding = useBranding();
   // Below lg the side menu is a drawer, opened by the menu button and closed on navigation.
   const [menuOpen, setMenuOpen] = useState(false);

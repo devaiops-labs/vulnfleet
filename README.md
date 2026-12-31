@@ -35,7 +35,7 @@ example Keycloak), and each user only sees the clusters and namespaces granted t
 > by Aqua Security. "Trivy" is a trademark of its owner.
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A tour of Vulnfleet 0.9.0 with fictional data: sign-in, the vulnerabilities overview and its cluster picker, findings of one namespace with Export PDF and Export CSV, a vulnerability's detail, images, the SBOM overview and components, the exposed secrets overview and findings, the config audit overview, misconfigurations, and resources, the profile menu with the theme choice, the dark theme, and the side menu collapsed to icons with the release next to its arrow" width="100%">
+  <img src="docs/images/demo.gif" alt="A tour of Vulnfleet 0.10.0 with fictional data: the loading screen while single sign-on redirects, the vulnerabilities overview, findings of one namespace with Export PDF and Export CSV, the SBOM, exposed secrets, and config audit overviews, the Trivy Operator pages with a diagram of a scan and the installation guide, registering a cluster with its setup commands, a suppression limited to a cluster and a package, a new API token, and the dark theme" width="100%">
 </p>
 
 ## Contents
@@ -125,7 +125,8 @@ history, and shows each team only what belongs to them.
 - **Shareable views**: filters live in the URL.
 - **Sign-in**: local accounts (Argon2id, lockout, forced password change) and optional
   Keycloak single sign-on (OpenID Connect) with back-channel logout, set up in the portal:
-  button text, automatic redirect, and a connection test before it goes live.
+  button text, automatic redirect with a loading screen, and a connection test before it goes
+  live.
 - **Access control**: groups with grants on whole clusters or single namespaces. Totals,
   trends, and exports are always limited to the caller's scope.
 - **Latest scan only**: each workload counts once, from the operator's newest report. Reports
@@ -133,7 +134,8 @@ history, and shows each team only what belongs to them.
 - **Severity levels**: choose which severities count across the portal (Critical and High by
   default). Totals, lists, charts, and exports follow the setting.
 - **Suppressions**: leave an accepted or not applicable CVE out of every number until an
-  expiry date, with an optional reason. It is counted again when the date passes.
+  expiry date, with an optional reason, everywhere or (0.10.0) only in one cluster, namespace,
+  image, or package. It is counted again when the date passes.
 - **Namespace exclusions**: leave a whole namespace (platform components, test workloads) out
   of every number, list, chart, and export, in one cluster or in every cluster.
 - **Email reports**: with an SMTP server configured in the portal, anyone can email the
@@ -143,9 +145,13 @@ history, and shows each team only what belongs to them.
 - **PDF reports** (0.7.0): the vulnerability report, the complete SBOM, (0.8.0) the exposed
   secrets, and (0.9.0) the config audit of a namespace, as professional documents about the project, with the Branding logo
   ([details](#pdf-reports)).
+- **API tokens** (0.10.0): read-only tokens with an expiry date, for scripts, dashboards, and
+  pipelines, limited to what their groups are granted ([details](#api-tokens)).
+- **Trivy Operator** (0.10.0): two pages in the portal, one that explains Trivy and the Trivy
+  Operator with diagrams, and an installation guide for its Helm chart with values to copy.
 - **System area** for platform admins: clusters, users, groups, audit log, and settings
-  (branding, severity levels, suppressions, single sign-on, email) in one group of the side
-  menu.
+  (branding, severity levels, suppressions, single sign-on, email, API tokens) in one group of
+  the side menu.
 - **Audit log** of every sign-in, change, and export.
 - **Branding**: product name, tagline, sign-in message, footer, accent color, logos, and favicon,
   changed from the UI.
@@ -255,8 +261,8 @@ images (`linux/amd64` and `linux/arm64`, scanned with Trivy, with an SBOM and Bu
 provenance):
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.9.0
-docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.9.0 --format '{{ json .Provenance }}'
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.10.0
+docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.10.0 --format '{{ json .Provenance }}'
 ```
 
 1. Create the namespace and the Secret. **Back up the encryption key**: cluster tokens cannot
@@ -317,7 +323,7 @@ docker buildx imagetools inspect ghcr.io/devaiops-labs/vulnfleet-api:0.9.0 --for
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.9.0 -n vulnfleet -f my-values.yaml
+     --version 0.10.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -333,13 +339,14 @@ there.
 ## Registering a cluster
 
 Each monitored cluster needs the [Trivy Operator](https://aquasecurity.github.io/trivy-operator/)
-and a read-only ServiceAccount for Vulnfleet. The collector must reach the cluster's API
+**already installed** and a read-only ServiceAccount for Vulnfleet. To install the operator,
+follow **Trivy Operator > Installation** in the portal. The collector must reach the cluster's API
 server over HTTPS.
 
 > **Quickest way:** in **System > Clusters > Register cluster**, click **Show setup commands**,
-> type the kube context (and a namespace, `vulnfleet-system` by default), and copy the
+> type the kube context (and a namespace, by default `trivy-system`, the one of the Trivy Operator), and copy the
 > generated shell script (POSIX `sh`, so it runs with sh, bash, or zsh; paste it into a
-> terminal or save it and run `sh setup.sh`). It selects the context, creates the namespace if it does not exist,
+> terminal or save it and run `sh setup.sh`). It selects the context, checks that the Trivy Operator is installed,
 > applies the same objects as `vulnfleet-reader.yaml`, checks the permissions, and prints the
 > API server URL, CA certificate, and token to paste into the form. It writes nothing to disk.
 > The manual steps below do the same.
@@ -347,7 +354,7 @@ server over HTTPS.
 ### 1. Apply the read-only RBAC
 
 [`deploy/cluster-rbac/vulnfleet-reader.yaml`](deploy/cluster-rbac/vulnfleet-reader.yaml)
-creates a namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
+creates, in the `trivy-system` namespace, a ServiceAccount, a ClusterRole with `get`, `list`, and `watch` on
 `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`, `clustersbomreports`,
 `exposedsecretreports`, `configauditreports`, and `clusterconfigauditreports` only (no
 Kubernetes Secrets, no Pods), its binding, and a long-lived token. Clusters registered before
@@ -355,11 +362,16 @@ Kubernetes Secrets, no Pods), its binding, and a long-lived token. Clusters regi
 before 0.8.0, exposed secrets; before 0.7.0, SBOMs); until then their vulnerabilities are
 collected as before.
 
+> **Upgrading to 0.10.0:** clusters already registered need nothing. The setup commands now
+> use `trivy-system` instead of `vulnfleet-system`. Running them again on a cluster set up
+> earlier moves the access to the new namespace, and the old token stops working: paste the new
+> token into the cluster, or type `vulnfleet-system` in the Namespace field to keep the old one.
+
 ```bash
 kubectl config current-context        # make sure this is the cluster you are onboarding
 kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
 
-SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
+SA=system:serviceaccount:trivy-system:vulnfleet-reader
 kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA   # yes
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA            # yes
 kubectl auth can-i list exposedsecretreports.aquasecurity.github.io -A --as=$SA   # yes
@@ -374,9 +386,9 @@ kubectl auth can-i list secrets -A --as=$SA                                     
 
 ```bash
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo   # API URL
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.ca\.crt}' | base64 -d > cluster-ca.pem                     # CA (PEM)
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt                    # token
 ```
 
@@ -393,7 +405,7 @@ CLUSTER=my-cluster
 aws eks describe-cluster --name $CLUSTER --query 'cluster.endpoint' --output text          # API URL
 aws eks describe-cluster --name $CLUSTER \
   --query 'cluster.certificateAuthority.data' --output text | base64 -d > cluster-ca.pem  # CA (PEM)
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt                             # token
 ```
 
@@ -432,7 +444,7 @@ described in [`deploy/cluster-rbac/README.md`](deploy/cluster-rbac/README.md).
 
 Administration lives in **System** (a group of the side menu, platform admins only), which
 expands to Clusters, Users, Groups, Audit, and Settings (Branding, Severity levels,
-Suppressions, Single sign on, Email).
+Suppressions, Single sign on, Email, API tokens).
 
 1. **Users**: admins create local users with a temporary password that must be changed at
    first sign-in. Single sign-on users appear at their first sign-in. Every new user, local
@@ -452,8 +464,9 @@ They apply to totals, lists, rankings, charts, searches, and CSV exports alike:
   and Unknown can be added. Findings of other severities are kept, just not shown, so
   adding a level back brings them back at once.
 - **Suppressions**: a vulnerability id (CVE, GHSA, ...) with a required expiry date and an
-  optional description. While active, the vulnerability is left out everywhere, in every
-  cluster. After the expiry date it is counted again; expired suppressions stay listed and
+  optional description. While active, the vulnerability is left out everywhere, or only in the
+  cluster, namespace, image, and package filled in under **Limit to** (all of them must match).
+  An image without a tag covers every tag. After the expiry date it is counted again; expired suppressions stay listed and
   can be renewed. Every change is in the audit log.
 - **Namespace exclusions** (Suppressions page, **Namespaces** tab): a namespace left out
   everywhere, in one cluster or in every cluster (including clusters registered later), with
@@ -463,6 +476,54 @@ They apply to totals, lists, rankings, charts, searches, and CSV exports alike:
 The collector applies a change to the stored data within one tick (15 seconds by default),
 without contacting the clusters; the Severity levels page shows when that is done. Trend
 points of earlier days keep the counts recorded that day.
+
+### API tokens
+
+Read-only tokens let scripts, dashboards, and pipelines read the same data as the portal,
+without a user's password.
+
+1. In **System > Settings > API tokens** (platform admins), click **New token**.
+2. Name it after what will use it, choose when it expires (at most 366 days), and what it
+   reads: every cluster, or what the chosen groups are granted.
+3. Copy the token. It is shown once; Vulnfleet stores only its hash.
+
+Send it in the `Authorization` header of each request:
+
+```bash
+export VULNFLEET_URL='https://vulnfleet.example.com'
+export VULNFLEET_TOKEN='vfl_...'
+
+# Totals and the clusters the token can read, with their ids
+curl -fsS -H "Authorization: Bearer $VULNFLEET_TOKEN" "$VULNFLEET_URL/api/v1/overview" |
+  jq '.clusters[] | {id, name}'
+
+# Critical vulnerabilities with a fix in one namespace, as JSON
+curl -fsS -H "Authorization: Bearer $VULNFLEET_TOKEN" \
+  "$VULNFLEET_URL/api/v1/findings?severity=CRITICAL&fixable=true&namespace=payments&pageSize=50"
+
+# The same list as a CSV file
+curl -fsS -H "Authorization: Bearer $VULNFLEET_TOKEN" -o findings.csv \
+  "$VULNFLEET_URL/api/v1/findings/export.csv?severity=CRITICAL&fixable=true&namespace=payments"
+
+# The PDF report of a namespace (cluster id and namespace are required)
+curl -fsS -H "Authorization: Bearer $VULNFLEET_TOKEN" -o report.pdf \
+  "$VULNFLEET_URL/api/v1/findings/report.pdf?clusterId=<cluster id>&namespace=payments"
+```
+
+| Data            | Endpoints under `/api/v1`                                                                                                                 |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Vulnerabilities | `overview`, `trends`, `findings`, `vulnerabilities`, `images`, `findings/export.csv`, `findings/report.pdf`                               |
+| SBOM            | `sbom/overview`, `sbom/components`, `sbom/images`, `sbom/components/export.csv`, `sbom/images/<id>/cyclonedx.json`                        |
+| Exposed secrets | `secrets/overview`, `secrets/findings`, `secrets/images`, `secrets/findings/export.csv`, `secrets/report.pdf`                             |
+| Config audit    | `config-audit/overview`, `config-audit/findings`, `config-audit/resources`, `config-audit/findings/export.csv`, `config-audit/report.pdf` |
+
+Every parameter is in the OpenAPI UI (`/api/docs`, when `API_DOCS_ENABLED` is on). Lists are
+paged with `page` and `pageSize`.
+
+A token only works on `GET` requests: it cannot change anything, send email, or open the
+System area. `401` means that it is wrong, expired, or deleted; `403`, that the route is not
+open to tokens. Exports appear in the audit log as `token:<name>`. Keep the token in a secret
+manager, and delete it in the portal to stop it from the next request on.
 
 ### Which reports are counted
 
@@ -731,7 +792,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open a 
 
 ## Development
 
-Requirements: Node.js 26 (`.nvmrc`), pnpm 12 (`npm install --global pnpm@12.30.1`), and Docker.
+Requirements: Node.js 26 (`.nvmrc`), pnpm 12 (`npm install --global pnpm@12.31.0`), and Docker.
 
 ```bash
 pnpm install
@@ -788,6 +849,9 @@ Done ([changelog](CHANGELOG.md)):
 - 0.9.0: config audit of the Trivy Operator: a Config Audit area (overview,
   misconfigurations, resources), CSV export, and a PDF report of a namespace; a profile menu
   in the header, the release in the side menu, and dependency and base image updates.
+- 0.10.0: suppressions limited to a cluster, namespace, image, or package; read-only API
+  tokens; a loading screen while single sign-on redirects; Trivy Operator pages with an
+  installation guide; cluster setup in the `trivy-system` namespace; dependency updates.
 
 Planned or under consideration (contributions welcome):
 
@@ -795,9 +859,6 @@ Planned or under consideration (contributions welcome):
 - Notifications (Slack, Microsoft Teams, email, webhooks) for new critical findings, and
   scheduled email reports
 - Group sync from OIDC claims
-- Suppressions scoped to a cluster, namespace, image, or package (whole namespaces can be
-  excluded since 0.5.0)
-- Read-only API tokens for automation
 - Faster search on very large fleets (`pg_trgm` index, summary tables)
 
 Have an idea? Open a [feature request](https://github.com/devaiops-labs/vulnfleet/issues/new/choose).
@@ -885,6 +946,8 @@ enables it. Keycloak is the provider type supported today; others may follow.
 Contributions are welcome: bug reports, documentation, and code. Please read
 [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first. For
 questions, use [GitHub Discussions](https://github.com/devaiops-labs/vulnfleet/discussions).
+For anything that should not be public, write to [devaiopslabs@gmail.com](mailto:devaiopslabs@gmail.com). Report
+security vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
@@ -896,5 +959,6 @@ Vulnfleet name and the DevAIOps Labs logo are not licensed under it: see
 
 <p align="center">
   <a href="https://github.com/devaiops-labs"><img src="docs/images/devaiops-labs-logo-dark.svg" alt="DevAIOps Labs" width="48"></a><br>
-  Maintained by <a href="https://github.com/devaiops-labs">DevAIOps Labs</a>: Cloud Architecture, DevOps, and AI Engineering.
+  Maintained by <a href="https://github.com/devaiops-labs">DevAIOps Labs</a>: Cloud Architecture, DevOps, and AI Engineering.<br>
+  <a href="mailto:devaiopslabs@gmail.com">devaiopslabs@gmail.com</a>
 </p>

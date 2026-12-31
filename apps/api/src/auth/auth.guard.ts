@@ -11,9 +11,11 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
+import { ApiTokenAuthenticator, readApiToken } from '../api-tokens/api-token-authenticator.js';
 import type { Grant } from '../access/access-scope.js';
 import {
   ALLOW_PENDING_PASSWORD_CHANGE,
+  ALLOWS_API_TOKEN,
   IS_PUBLIC,
   REQUIRES_PLATFORM_ADMIN,
   SKIP_CSRF,
@@ -52,6 +54,10 @@ export function parseDevGrants(value: string): Grant[] {
  * accounts or single sign-on). AUTH_MODE=dev treats every request as a platform admin
  * and is refused at startup in production.
  *
+ * A request with an API token (Authorization: Bearer vfl_...) is judged by the token alone,
+ * whatever cookie comes with it: reads only, on routes marked @AllowApiToken()
+ * (docs/adr/0026).
+ *
  * Every state-changing request, signed in or not (sign-in included), must carry the
  * X-Vulnfleet-CSRF header and, when the browser sends one, an Origin equal to PUBLIC_URL.
  * Browsers cannot send custom headers cross-site without a CORS preflight, which the API
@@ -65,6 +71,7 @@ export class AuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ENV) private readonly env: Env,
     @Inject(SessionService) private readonly sessions: SessionService,
+    @Inject(ApiTokenAuthenticator) private readonly apiTokens: ApiTokenAuthenticator,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -75,6 +82,17 @@ export class AuthGuard implements CanActivate {
 
     if (!SAFE_METHODS.has(request.method) && !flag(SKIP_CSRF)) this.checkCsrf(request);
     if (flag(IS_PUBLIC)) return true;
+
+    const apiToken = readApiToken(request);
+    if (apiToken !== null) {
+      const principal = await this.apiTokens.authenticate(apiToken);
+      if (!principal) throw new UnauthorizedException('Invalid or expired API token');
+      if (!SAFE_METHODS.has(request.method) || !flag(ALLOWS_API_TOKEN)) {
+        throw new ForbiddenException('API tokens can only read reports');
+      }
+      request.principal = principal;
+      return true;
+    }
 
     const principal = await this.authenticate(request);
     if (!principal) throw new UnauthorizedException('Authentication required');

@@ -13,8 +13,8 @@ install it without cloning the repository. The images default to
 also selects the matching images:
 
 ```bash
-helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.9.0
-helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.9.0   # optional: keep the .tgz
+helm show values oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.10.0
+helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.10.0   # optional: keep the .tgz
 ```
 
 ## Before installing
@@ -74,7 +74,7 @@ helm pull oci://ghcr.io/devaiops-labs/charts/vulnfleet --version 0.9.0   # optio
 
    ```bash
    helm upgrade --install vulnfleet oci://ghcr.io/devaiops-labs/charts/vulnfleet \
-     --version 0.9.0 -n vulnfleet -f my-values.yaml
+     --version 0.10.0 -n vulnfleet -f my-values.yaml
    ```
 
    Or from a clone of this repository:
@@ -158,11 +158,11 @@ in any manifest). The `DATABASE_URL` key of the Secret is not read.
 
 ```bash
 REGISTRY=registry.example.com/platform
-docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.9.0 .
-docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.9.0 .
-docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.9.0 .
+docker build -f apps/api/Dockerfile -t $REGISTRY/vulnfleet-api:0.10.0 .
+docker build -f apps/api/Dockerfile --target migrate -t $REGISTRY/vulnfleet-api-migrate:0.10.0 .
+docker build -f apps/web/Dockerfile -t $REGISTRY/vulnfleet-web:0.10.0 .
 for image in vulnfleet-api vulnfleet-api-migrate vulnfleet-web; do
-  docker push $REGISTRY/$image:0.9.0      # note each digest for the values file
+  docker push $REGISTRY/$image:0.10.0      # note each digest for the values file
 done
 ```
 

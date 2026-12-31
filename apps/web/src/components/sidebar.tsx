@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  BookOpen,
   Boxes,
   ChevronRight,
   ClipboardCheck,
@@ -38,7 +39,14 @@ export interface NavSection {
 }
 
 export interface NavGroup {
-  key: 'overview' | 'vulnerabilities' | 'sbom' | 'secrets' | 'configAudit' | 'system';
+  key:
+    | 'overview'
+    | 'vulnerabilities'
+    | 'sbom'
+    | 'secrets'
+    | 'configAudit'
+    | 'trivyOperator'
+    | 'system';
   label: string;
   icon: LucideIcon;
   sections: readonly NavSection[];
@@ -59,8 +67,9 @@ const imageSecretsTab: Match = (pathname, search) =>
 
 /**
  * The side menu (docs/adr/0021): Overview (one overview per report type), then one group
- * per report type, then System. Each group expands in place; a new report type (Config,
- * Audit...) adds its overview to the Overview group and a group of its own.
+ * per report type, then the Trivy Operator documentation, then System. Each group expands in
+ * place; a new report type (Compliance...) adds its overview to the Overview group and a
+ * group of its own.
  */
 export const NAV_GROUPS: readonly NavGroup[] = [
   {
@@ -167,6 +176,28 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    // Documentation, for every signed-in user: no report data.
+    key: 'trivyOperator',
+    label: 'Trivy Operator',
+    icon: BookOpen,
+    sections: [
+      {
+        items: [
+          {
+            to: '/trivy-operator',
+            label: 'About',
+            match: (pathname) => pathname === '/trivy-operator',
+          },
+          {
+            to: '/trivy-operator/install',
+            label: 'Installation',
+            match: under('/trivy-operator/install'),
+          },
+        ],
+      },
+    ],
+  },
+  {
     key: 'system',
     label: 'System',
     icon: Settings2,
@@ -203,6 +234,11 @@ export const NAV_GROUPS: readonly NavGroup[] = [
             match: under('/system/settings/sso'),
           },
           { to: '/system/settings/email', label: 'Email', match: under('/system/settings/email') },
+          {
+            to: '/system/settings/api-tokens',
+            label: 'API tokens',
+            match: under('/system/settings/api-tokens'),
+          },
         ],
       },
     ],
@@ -232,8 +268,8 @@ function groupIsActive(group: NavGroup, pathname: string, search: URLSearchParam
 }
 
 /**
- * Always-visible side menu. Overview, Vulnerabilities, SBOM, Exposed Secrets, Config Audit, and
- * System are groups that expand when clicked. The group of the current page starts expanded.
+ * Always-visible side menu. Overview, Vulnerabilities, SBOM, Exposed Secrets, Config Audit,
+ * Trivy Operator, and System are groups that expand when clicked. The group of the current page starts expanded.
  * SBOM, Exposed Secrets, and Config Audit are hidden when the API says they are off, System for
  * anyone but platform admins.
  */

@@ -7,6 +7,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Field, FormError, Input } from '@/components/ui/input';
 import { ApiError, errorMessage } from '@/lib/api';
+import { AuthScreen } from '@/features/auth/auth-screen';
 import {
   useAuthConfig,
   useCurrentUser,
@@ -26,20 +27,20 @@ function safeReturnTo(value: string | null): string {
 }
 
 /**
- * When single sign-on redirects automatically, the browser goes straight to the identity
- * provider, unless the visitor asked for the local form (/login?local=1, the way in for
- * local admins), sign-in just failed, or they just signed out.
+ * Whether this visit may redirect: not when the visitor asked for the local form
+ * (/login?local=1, the way in for local admins), sign-in just failed, or they just signed
+ * out (signing them in again at once would undo it).
  */
+function mayRedirect(params: URLSearchParams): boolean {
+  return params.get('local') !== '1' && !params.has('error') && !params.has('signedOut');
+}
+
+/** With automatic redirect, the browser goes straight to the identity provider. */
 export function shouldRedirectToSso(
   params: URLSearchParams,
   oidc: { autoRedirect: boolean } | null | undefined,
 ): boolean {
-  return (
-    oidc?.autoRedirect === true &&
-    params.get('local') !== '1' &&
-    !params.has('error') &&
-    !params.has('signedOut')
-  );
+  return oidc?.autoRedirect === true && mayRedirect(params);
 }
 
 /** Full-page navigation, so tests can replace it. */
@@ -75,6 +76,43 @@ export function LoginPage() {
   if (me.data)
     return <Navigate to={me.data.mustChangePassword ? '/change-password' : returnTo} replace />;
   if (config.data?.mode === 'dev') return <Navigate to={returnTo} replace />;
+
+  const localHref = `/login?local=1&returnTo=${encodeURIComponent(returnTo)}`;
+
+  // Until it is known whether to redirect, the form would only flash by.
+  if (mayRedirect(params) && (config.isPending || (me.isPending && oidc?.autoRedirect))) {
+    return <AuthScreen title="Checking your session…" />;
+  }
+  if (redirecting) {
+    return (
+      <AuthScreen
+        title="Redirecting to sign-in"
+        description={
+          expired
+            ? 'Your session has expired. Taking you to your organization’s sign-in page; you will come back here afterwards.'
+            : 'Taking you to your organization’s sign-in page. You will come back here afterwards.'
+        }
+        help={
+          <div className="grid gap-2">
+            <p className="text-muted-foreground">This is taking longer than usual.</p>
+            <p className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+              <a href={ssoHref} className="font-medium underline underline-offset-4">
+                Continue to sign-in
+              </a>
+              {config.data?.localLogin && (
+                <Link
+                  to={localHref}
+                  className="text-muted-foreground underline-offset-4 hover:underline"
+                >
+                  Sign in with a local account
+                </Link>
+              )}
+            </p>
+          </div>
+        }
+      />
+    );
+  }
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
@@ -137,11 +175,6 @@ export function LoginPage() {
             </p>
           )}
           {config.isError && <FormError message="The API could not be reached." />}
-          {redirecting && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Redirecting to single sign-on…
-            </p>
-          )}
           {oidc && (
             // A full-page navigation: the API redirects to the identity provider.
             <a className={buttonVariants()} href={ssoHref}>
@@ -154,7 +187,7 @@ export function LoginPage() {
           )}
           {oidc?.autoRedirect && !showLocalForm && config.data?.localLogin && (
             <Link
-              to={`/login?local=1&returnTo=${encodeURIComponent(returnTo)}`}
+              to={localHref}
               className="text-center text-xs text-muted-foreground underline-offset-4 hover:underline"
             >
               Sign in with a local account

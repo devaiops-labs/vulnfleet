@@ -3,10 +3,12 @@ import { Reflector } from '@nestjs/core';
 import { describe, expect, it } from 'vitest';
 import {
   ALLOW_PENDING_PASSWORD_CHANGE,
+  ALLOWS_API_TOKEN,
   IS_PUBLIC,
   REQUIRES_PLATFORM_ADMIN,
   SKIP_CSRF,
 } from '../../src/auth/auth.decorators.js';
+import type { ApiTokenAuthenticator } from '../../src/api-tokens/api-token-authenticator.js';
 import { AuthGuard } from '../../src/auth/auth.guard.js';
 import type { Principal } from '../../src/auth/principal.js';
 import type { SessionService } from '../../src/auth/session.service.js';
@@ -38,9 +40,16 @@ const viewer: Principal = {
   provider: 'local',
 };
 
-function guard(env: Env, principal: Principal | null = null): AuthGuard {
+function guard(
+  env: Env,
+  principal: Principal | null = null,
+  tokenPrincipal: Principal | null = null,
+): AuthGuard {
   const sessions = { authenticate: () => Promise.resolve(principal) } as unknown as SessionService;
-  return new AuthGuard(new Reflector(), env, sessions);
+  const apiTokens = {
+    authenticate: () => Promise.resolve(tokenPrincipal),
+  } as unknown as ApiTokenAuthenticator;
+  return new AuthGuard(new Reflector(), env, sessions, apiTokens);
 }
 
 const CSRF = { 'x-vulnfleet-csrf': '1' };
@@ -119,5 +128,57 @@ describe('AuthGuard', () => {
     await expect(
       g.canActivate(context({ [ALLOW_PENDING_PASSWORD_CHANGE]: true }, { method: 'GET' })),
     ).resolves.toBe(true);
+  });
+});
+
+describe('AuthGuard with an API token', () => {
+  const tokenPrincipal: Principal = {
+    userId: null,
+    label: 'token:ci',
+    isPlatformAdmin: false,
+    provider: 'token',
+    apiToken: { id: 't1', allClusters: true },
+  };
+  const admin: Principal = { ...viewer, isPlatformAdmin: true };
+  const bearer = { authorization: 'Bearer vfl_abc' };
+
+  it('reads routes that accept tokens', async () => {
+    await expect(
+      guard(session, null, tokenPrincipal).canActivate(
+        context({ [ALLOWS_API_TOKEN]: true }, { method: 'GET', headers: bearer }),
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('refuses any other route, and any change, even next to an admin session', async () => {
+    const subject = guard(session, admin, tokenPrincipal);
+    await expect(
+      subject.canActivate(context({}, { method: 'GET', headers: bearer })),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      subject.canActivate(
+        context({ [ALLOWS_API_TOKEN]: true }, { method: 'POST', headers: { ...bearer, ...CSRF } }),
+      ),
+    ).rejects.toThrow('API tokens can only read reports');
+  });
+
+  it('never falls back to the session cookie or development mode when the token is invalid', async () => {
+    for (const env of [session, testEnv({ AUTH_MODE: 'dev' })]) {
+      await expect(
+        guard(env, admin, null).canActivate(
+          context({ [ALLOWS_API_TOKEN]: true }, { method: 'GET', headers: bearer }),
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+    }
+  });
+
+  it('ignores Authorization headers that are not API tokens', async () => {
+    for (const authorization of ['Basic dXNlcjpwYXNz', 'Bearer eyJhbGciOi']) {
+      await expect(
+        guard(session, viewer, null).canActivate(
+          context({}, { method: 'GET', headers: { authorization } }),
+        ),
+      ).resolves.toBe(true);
+    }
   });
 });

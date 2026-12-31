@@ -23,7 +23,8 @@ marks, or product names.
   the DevAIOps Labs logo, in a way that suggests it is the official project or is endorsed by
   DevAIOps Labs. Use another name for forks you distribute.
 
-For anything else, ask in [GitHub Discussions](https://github.com/devaiops-labs/vulnfleet/discussions).
+For anything else, write to
+[devaiopslabs@gmail.com](mailto:devaiopslabs@gmail.com).
 
 "Trivy" and "Trivy Operator" are trademarks of their owner. Vulnfleet is not affiliated with,
 endorsed by, or sponsored by Aqua Security.

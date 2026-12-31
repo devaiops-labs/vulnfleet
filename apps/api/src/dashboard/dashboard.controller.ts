@@ -41,7 +41,7 @@ import {
 import type { Request, Response } from 'express';
 import { AccessScopeService } from '../access/access-scope.service.js';
 import { AuditService } from '../audit/audit.service.js';
-import { CurrentPrincipal } from '../auth/auth.decorators.js';
+import { AllowApiToken, CurrentPrincipal } from '../auth/auth.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { openApiSchema, zod } from '../common/zod-validation.js';
 import { FINDING_CSV_HEADER, findingCsvRow } from './csv.js';
@@ -52,6 +52,7 @@ import { DashboardService, toFindingDto } from './dashboard.service.js';
  * AccessScope first; data outside it is invisible, including in totals and exports.
  */
 @ApiTags('dashboard')
+@AllowApiToken()
 @Controller()
 export class DashboardController {
   constructor(

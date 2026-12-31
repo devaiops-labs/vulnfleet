@@ -1,4 +1,4 @@
-import { Plus, SquareTerminal } from 'lucide-react';
+import { Info, Plus, SquareTerminal } from 'lucide-react';
 import { useId, useState, type SyntheticEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { EmptyState, QueryState } from '@/components/dashboard/query-state';
@@ -78,6 +78,29 @@ function RegisterClusterForm() {
         </div>
       </CardHeader>
       <CardContent className="grid min-w-0 gap-4">
+        <div
+          role="note"
+          aria-label="Before you start"
+          className="flex items-start gap-3 rounded-md border border-series-1/40 bg-series-1/5 p-3 text-sm"
+        >
+          <Info className="mt-0.5 size-4 shrink-0 text-series-1" aria-hidden />
+          <div className="grid gap-0.5">
+            <p className="font-medium">
+              The Trivy Operator must already be running in the cluster.
+            </p>
+            <p className="text-muted-foreground">
+              Vulnfleet only reads the reports it creates; it never scans or installs anything. Not
+              there yet? Follow{' '}
+              <Link
+                to="/trivy-operator/install"
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Trivy Operator &gt; Installation
+              </Link>{' '}
+              first, then come back.
+            </p>
+          </div>
+        </div>
         {showCommands && <ClusterSetupCommands id={commandsId} />}
         <form
           className="grid gap-3 sm:grid-cols-2"

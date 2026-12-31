@@ -22,6 +22,11 @@ const settings = (severities: string[], activeSuppressions = 0) => ({
 const suppression = {
   id: '00000000-0000-4000-8000-0000000000e1',
   vulnerabilityId: 'CVE-2099-0001',
+  clusterId: null,
+  clusterName: null,
+  namespace: null,
+  image: null,
+  packageName: null,
   expiresAt: '2027-03-01T23:59:59.999Z',
   description: 'Not reachable from the network',
   active: true,
@@ -162,9 +167,73 @@ describe('suppressions', () => {
     const post = spy.mock.calls.find(([, init]) => init?.method === 'POST');
     expect(JSON.parse(post?.[1]?.body as string)).toEqual({
       vulnerabilityId: 'CVE-2099-0007',
+      clusterId: null,
+      namespace: null,
+      image: null,
+      packageName: null,
       expiresAt: endOfLocalDay('2027-01-31'),
       description: 'Risk accepted',
     });
+  });
+
+  it('limits a suppression to a cluster, namespace, image, and package', async () => {
+    const [cluster] = filterOptionsBody.clusters;
+    mockApi({
+      '/api/v1/admin/suppressions': { items: [] },
+      '/api/v1/filter-options': filterOptionsBody,
+    });
+    const spy = globalThis.fetch as unknown as { mock: { calls: [RequestInfo, RequestInit?][] } };
+    renderRoute('/system/settings/suppressions');
+    await userEvent.click(await screen.findByRole('button', { name: 'New suppression' }));
+    const form = screen.getByRole('form', { name: 'New suppression' });
+    expect(within(form).getByTestId('suppression-reach')).toHaveTextContent('everywhere');
+    await userEvent.type(within(form).getByLabelText('Vulnerability'), 'CVE-2099-0007');
+    await within(form).findByRole('option', { name: 'Alpha production' });
+    await userEvent.selectOptions(within(form).getByLabelText('Cluster'), cluster?.id ?? '');
+    await userEvent.type(within(form).getByLabelText('Namespace'), 'payments');
+    await userEvent.type(within(form).getByLabelText('Image'), 'registry.example.com/shop/api');
+    await userEvent.type(within(form).getByLabelText('Package'), 'openssl');
+    expect(within(form).getByTestId('suppression-reach')).toHaveTextContent('only where');
+    await userEvent.click(within(form).getByRole('button', { name: 'Suppress' }));
+    await waitFor(() => {
+      expect(spy.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
+    });
+    const post = spy.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(post?.[1]?.body as string)).toMatchObject({
+      clusterId: cluster?.id,
+      namespace: 'payments',
+      image: 'registry.example.com/shop/api',
+      packageName: 'openssl',
+    });
+  });
+
+  it('tells apart suppressions of one vulnerability by where they apply', async () => {
+    mockApi({
+      '/api/v1/admin/suppressions': {
+        items: [
+          suppression,
+          {
+            ...suppression,
+            id: '00000000-0000-4000-8000-0000000000e3',
+            clusterId: '00000000-0000-4000-8000-0000000000c1',
+            clusterName: 'Alpha production',
+            packageName: 'openssl',
+          },
+        ],
+      },
+    });
+    renderRoute('/system/settings/suppressions');
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Everywhere')).toBeInTheDocument();
+    expect(within(table).getByText('Alpha production')).toBeInTheDocument();
+    expect(within(table).getByRole('button', { name: 'Edit CVE-2099-0001' })).toBeInTheDocument();
+    expect(
+      within(table).getByRole('button', {
+        name: 'Edit CVE-2099-0001 in cluster Alpha production, package openssl',
+      }),
+    ).toBeInTheDocument();
+    // Limited: it still counts elsewhere, so its page exists.
+    expect(within(table).getAllByRole('link', { name: 'CVE-2099-0001' })).toHaveLength(1);
   });
 
   it('is part of the System side menu for admins only', async () => {

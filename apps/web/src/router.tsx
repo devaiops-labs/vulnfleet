@@ -118,6 +118,20 @@ export const routes: RouteObject[] = [
             .ConfigAuditResourcesPage,
         }),
       },
+      // Documentation about the scanner whose reports the portal shows.
+      {
+        path: 'trivy-operator',
+        lazy: async () => ({
+          Component: (await import('@/routes/trivy-operator-page')).TrivyOperatorPage,
+        }),
+      },
+      {
+        path: 'trivy-operator/install',
+        lazy: async () => ({
+          Component: (await import('@/routes/trivy-operator-install-page'))
+            .TrivyOperatorInstallPage,
+        }),
+      },
       {
         path: 'system',
         element: <SystemLayout />,
@@ -180,6 +194,13 @@ export const routes: RouteObject[] = [
                 path: 'email',
                 lazy: async () => ({
                   Component: (await import('@/routes/settings-email-page')).SettingsEmailPage,
+                }),
+              },
+              {
+                path: 'api-tokens',
+                lazy: async () => ({
+                  Component: (await import('@/routes/settings-api-tokens-page'))
+                    .SettingsApiTokensPage,
                 }),
               },
               {

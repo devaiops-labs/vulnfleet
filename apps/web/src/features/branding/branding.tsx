@@ -9,15 +9,23 @@ import { cn } from '@/lib/utils';
 
 export const BRANDING_KEY = ['branding'] as const;
 
-/** Public branding; the built-in defaults until it loads (or if the API is unreachable). */
-export function useBranding(): BrandingDto {
-  const query = useQuery({
+function useBrandingQuery() {
+  return useQuery({
     queryKey: BRANDING_KEY,
     queryFn: ({ signal }) => fetchJson('/api/v1/branding', brandingSchema, { signal }),
     staleTime: 60_000,
     retry: 1,
   });
-  return query.data ?? DEFAULT_BRANDING;
+}
+
+/** Public branding; the built-in defaults until it loads (or if the API is unreachable). */
+export function useBranding(): BrandingDto {
+  return useBrandingQuery().data ?? DEFAULT_BRANDING;
+}
+
+/** False while the first load is in flight, when useBranding() may still change. */
+export function useBrandingSettled(): boolean {
+  return !useBrandingQuery().isPending;
 }
 
 /** CSS variables for the accent color; empty with the built-in palette. */

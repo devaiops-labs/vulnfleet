@@ -1,15 +1,16 @@
 # Cluster RBAC
 
-Apply [`vulnfleet-reader.yaml`](vulnfleet-reader.yaml) to **each monitored cluster**. It
-creates:
+The [Trivy Operator](https://aquasecurity.github.io/trivy-operator/) must already be installed
+in the cluster (the portal has a guide: **Trivy Operator > Installation**). Then apply
+[`vulnfleet-reader.yaml`](vulnfleet-reader.yaml) to **each monitored cluster**. It
+creates, in the operator's namespace:
 
-| Resource           | Name                                      | Purpose                                          |
-| ------------------ | ----------------------------------------- | ------------------------------------------------ |
-| Namespace          | `vulnfleet-system`                        | Holds the ServiceAccount and its token           |
-| ServiceAccount     | `vulnfleet-system/vulnfleet-reader`       | Identity used by the Vulnfleet collector         |
-| ClusterRole        | `vulnfleet-reader`                        | `get`, `list`, `watch` on the report CRDs only   |
-| ClusterRoleBinding | `vulnfleet-reader`                        | Binds the role to the ServiceAccount             |
-| Secret             | `vulnfleet-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token` |
+| Resource           | Name                                  | Purpose                                          |
+| ------------------ | ------------------------------------- | ------------------------------------------------ |
+| ServiceAccount     | `trivy-system/vulnfleet-reader`       | Identity used by the Vulnfleet collector         |
+| ClusterRole        | `vulnfleet-reader`                    | `get`, `list`, `watch` on the report CRDs only   |
+| ClusterRoleBinding | `vulnfleet-reader`                    | Binds the role to the ServiceAccount             |
+| Secret             | `trivy-system/vulnfleet-reader-token` | Long-lived `kubernetes.io/service-account-token` |
 
 The role covers `vulnerabilityreports`, `clustervulnerabilityreports`, `sbomreports`,
 `clustersbomreports`, `exposedsecretreports`, `configauditreports`, and
@@ -18,18 +19,30 @@ grants no access to Kubernetes Secrets, Pods, or any other resource. (`exposedse
 are Trivy reports about secrets found in container images, already masked by Trivy; they are
 not Kubernetes Secrets.)
 
-**Upgrading to 0.9.0:** apply the manifest again in clusters registered earlier
-(`kubectl apply -f vulnfleet-reader.yaml`; the token Secret is kept). Without the
+**Upgrading to 0.10.0:** clusters already registered need nothing; the permissions did not
+change. Up to 0.9.0 these objects lived in a `vulnfleet-system` namespace of their own. The
+ClusterRoleBinding can point to only one of them, so applying this file there moves the access
+to `trivy-system` and the token in use stops working. Either keep the old namespace:
+
+```bash
+sed 's/trivy-system/vulnfleet-system/' deploy/cluster-rbac/vulnfleet-reader.yaml | kubectl apply -f -
+```
+
+or apply the file as it is, replace the token of the cluster in Vulnfleet (step 3), and then
+delete the old namespace with `kubectl delete namespace vulnfleet-system`.
+
+**Upgrading from before 0.9.0:** apply the manifest again in clusters registered earlier
+(the token Secret is kept; use `vulnfleet-system` as above). Without the
 `configauditreports` permission the portal shows "config audit unavailable" for that cluster,
 without `exposedsecretreports` (added in 0.8.0) "exposed secrets unavailable", and without the
 SBOM permissions (added in 0.7.0) "SBOM unavailable"; vulnerabilities are collected as before.
 
 > **Shortcut:** the Register cluster form in Vulnfleet (**System > Clusters**) has a
 > **Show setup commands** button. It generates one POSIX shell script (sh, bash, or zsh) for your kube context and
-> namespace that runs steps 1 to 3 below (creating the namespace if it does not exist) and
+> namespace that runs steps 1 to 3 below (after checking that the Trivy Operator is installed) and
 > prints the three values without writing files. It applies the same objects as
 > `vulnfleet-reader.yaml`, so the rest of this page (rotation, removal) applies unchanged,
-> with your namespace in place of `vulnfleet-system`.
+> with your namespace in place of `trivy-system`.
 
 > Run these commands with a kubeconfig context that points to the cluster you are
 > onboarding. Double-check `kubectl config current-context` first.
@@ -43,7 +56,7 @@ kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml
 ## 2. Verify the permissions
 
 ```bash
-SA=system:serviceaccount:vulnfleet-system:vulnfleet-reader
+SA=system:serviceaccount:trivy-system:vulnfleet-reader
 kubectl auth can-i list vulnerabilityreports.aquasecurity.github.io -A --as=$SA        # yes
 kubectl auth can-i list clustervulnerabilityreports.aquasecurity.github.io --as=$SA    # yes
 kubectl auth can-i list sbomreports.aquasecurity.github.io -A --as=$SA                 # yes
@@ -62,11 +75,11 @@ kubectl auth can-i list pods -A --as=$SA                                        
 kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'; echo
 
 # CA certificate (PEM)
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.ca\.crt}' | base64 -d > cluster-ca.pem
 
 # ServiceAccount token
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt
 ```
 
@@ -99,9 +112,9 @@ The token is write-only in Vulnfleet: it is encrypted at rest and never returned
 Rotation replaces the token without downtime longer than one sync interval:
 
 ```bash
-kubectl -n vulnfleet-system delete secret vulnfleet-reader-token
+kubectl -n trivy-system delete secret vulnfleet-reader-token
 kubectl apply -f deploy/cluster-rbac/vulnfleet-reader.yaml   # re-creates the Secret
-kubectl -n vulnfleet-system get secret vulnfleet-reader-token \
+kubectl -n trivy-system get secret vulnfleet-reader-token \
   -o jsonpath='{.data.token}' | base64 -d > cluster-token.txt
 ```
 
@@ -117,3 +130,5 @@ Rotate at least yearly, and immediately if the token may have leaked.
 ```bash
 kubectl delete -f deploy/cluster-rbac/vulnfleet-reader.yaml
 ```
+
+This removes only the objects of the table above. The namespace and the Trivy Operator stay.

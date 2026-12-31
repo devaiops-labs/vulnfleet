@@ -5,20 +5,16 @@
 #
 #   kubectl apply -f vulnfleet-reader.yaml
 #
+# The objects live in trivy-system, the namespace of the Trivy Operator, which must already
+# be installed. This file does not create or own the namespace. Clusters set up before 0.10.0
+# use vulnfleet-system: see README.md before applying it there.
+#
 # See README.md for token extraction and rotation.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: vulnfleet-system
-  labels:
-    app.kubernetes.io/name: vulnfleet-reader
-    app.kubernetes.io/part-of: vulnfleet
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: vulnfleet-reader
-  namespace: vulnfleet-system
+  namespace: trivy-system
   labels:
     app.kubernetes.io/name: vulnfleet-reader
     app.kubernetes.io/part-of: vulnfleet
@@ -57,7 +53,7 @@ roleRef:
 subjects:
   - kind: ServiceAccount
     name: vulnfleet-reader
-    namespace: vulnfleet-system
+    namespace: trivy-system
 ---
 # Long-lived token for the ServiceAccount. The control plane fills in
 # data.token and data.ca.crt. Delete and re-create this Secret to rotate.
@@ -65,7 +61,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: vulnfleet-reader-token
-  namespace: vulnfleet-system
+  namespace: trivy-system
   labels:
     app.kubernetes.io/name: vulnfleet-reader
     app.kubernetes.io/part-of: vulnfleet

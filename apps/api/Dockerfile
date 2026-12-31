@@ -8,16 +8,19 @@
 # Build from the repository root: docker build -f apps/api/Dockerfile .
 
 ARG NODE_IMAGE=node:26.15.1-alpine3.24@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f
-ARG PNPM_VERSION=12.30.1
+ARG PNPM_VERSION=12.31.0
 
 # pnpm, pinned, on top of the Node.js image. Corepack is not bundled with Node 25+.
 # Behind a TLS-inspecting corporate proxy, pass its CA bundle as an optional
 # build secret: --secret id=ca_bundle,src=/path/to/ca.pem (never baked in).
 FROM ${NODE_IMAGE} AS base
 ARG PNPM_VERSION
+# The install is frozen to the lockfile. Without verify_deps_before_run=false, pnpm may run
+# another install (needing the network) when a cached layer is older than the sources.
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
+    pnpm_config_verify_deps_before_run=false \
     NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle
 RUN --mount=type=secret,id=ca_bundle,required=false \
     npm install --global "pnpm@${PNPM_VERSION}" && npm cache clean --force
@@ -29,6 +32,7 @@ ARG PNPM_VERSION
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true \
+    pnpm_config_verify_deps_before_run=false \
     NODE_EXTRA_CA_CERTS=/run/secrets/ca_bundle
 RUN --mount=type=secret,id=ca_bundle,required=false \
     npm install --global "pnpm@${PNPM_VERSION}" && npm cache clean --force

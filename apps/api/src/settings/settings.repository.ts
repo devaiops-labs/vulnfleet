@@ -13,6 +13,11 @@ export class SuppressionExistsError extends Error {
 export interface SuppressionRecord {
   id: string;
   vulnerabilityId: string;
+  clusterId: string | null;
+  cluster: { name: string } | null;
+  namespace: string | null;
+  image: string | null;
+  packageName: string | null;
   expiresAt: Date;
   description: string | null;
   createdAt: Date;
@@ -23,6 +28,11 @@ export interface SuppressionRecord {
 const SUPPRESSION_FIELDS = {
   id: true,
   vulnerabilityId: true,
+  clusterId: true,
+  cluster: { select: { name: true } },
+  namespace: true,
+  image: true,
+  packageName: true,
   expiresAt: true,
   description: true,
   createdAt: true,
@@ -33,8 +43,7 @@ const SUPPRESSION_FIELDS = {
 function uniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError
     ? error.code === 'P2002'
-    : error instanceof Error &&
-        /vulnerability_suppressions_vulnerabilityId_key/.test(error.message);
+    : error instanceof Error && /vulnerability_suppressions_scope_key/.test(error.message);
 }
 
 export class NamespaceExclusionExistsError extends Error {
@@ -106,6 +115,10 @@ export class SettingsRepository {
       where.OR = [
         { vulnerabilityId: { contains: filter.q, mode: 'insensitive' } },
         { description: { contains: filter.q, mode: 'insensitive' } },
+        { namespace: { contains: filter.q, mode: 'insensitive' } },
+        { image: { contains: filter.q, mode: 'insensitive' } },
+        { packageName: { contains: filter.q, mode: 'insensitive' } },
+        { cluster: { name: { contains: filter.q, mode: 'insensitive' } } },
       ];
     }
     return this.prisma.vulnerabilitySuppression.findMany({
@@ -125,6 +138,10 @@ export class SettingsRepository {
   async createSuppression(data: {
     id: string;
     vulnerabilityId: string;
+    clusterId: string | null;
+    namespace: string | null;
+    image: string | null;
+    packageName: string | null;
     expiresAt: Date;
     description: string | null;
     createdById: string | null;

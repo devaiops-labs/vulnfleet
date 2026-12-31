@@ -20,3 +20,9 @@ overrides:
   # CVE-2026-137199 (command injection on Windows); pulled in by foreground-child
   # via the Prisma CLI (migrate image) and by eslint (dev only).
   cross-spawn@<7.1.0: ^7.1.2
+  # SQL injection under NO_BACKSLASH_ESCAPES; pulled in by the Prisma CLI (migrate image).
+  # Vulnfleet only connects to PostgreSQL.
+  mysql2@<3.25.0: ^3.25.0
+  # GHSA-p9q2-3w37-w9wr (CPU use on crafted patterns); pulled in by eslint and
+  # Testcontainers (dev only).
+  minimatch@>=11.0.0 <11.0.25: ^11.0.25

@@ -118,6 +118,7 @@ model Cluster {
   dailyUnique        DailyClusterStat[]
   grants             Grant[]
   exclusions         NamespaceExclusion[]
+  suppressions       VulnerabilitySuppression[]
   sbomReports        SbomReport[]
   secretReports      SecretReport[]
   configAuditReports ConfigAuditReport[]
@@ -662,6 +663,7 @@ model Group {
   updatedAt   DateTime      @updatedAt
   members     GroupMember[]
   grants      Grant[]
+  apiTokens   ApiTokenGroup[]
 
   @@map("groups")
 }
@@ -695,6 +697,38 @@ model Grant {
   @@index([groupId])
   @@index([clusterId])
   @@map("grants")
+}
+
+// ─── API tokens (docs/adr/0026) ──────────────────────────────────
+
+/// A read-only credential for automation. It sees what its groups are granted, or every
+/// cluster with allClusters; it is never a platform admin. The token itself is not stored.
+model ApiToken {
+  id          String          @id @db.Uuid
+  name        String // unique case-insensitively (index in the migration)
+  description String?
+  tokenHash   String          @unique // sha256 of the token
+  tokenHint   String // first characters, to recognize it in the list
+  allClusters Boolean         @default(false)
+  expiresAt   DateTime
+  lastUsedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  createdById String?         @db.Uuid
+  createdBy   String? // username at the time
+  groups      ApiTokenGroup[]
+
+  @@map("api_tokens")
+}
+
+model ApiTokenGroup {
+  tokenId String   @db.Uuid
+  token   ApiToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  groupId String   @db.Uuid
+  group   Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@id([tokenId, groupId])
+  @@index([groupId])
+  @@map("api_token_groups")
 }
 
 // ─── Audit ───────────────────────────────────────────────────────
@@ -761,11 +795,17 @@ model Settings {
   @@map("settings")
 }
 
-/// A vulnerability left out of every number and list until expiresAt.
-/// Unique case-insensitively (index in the migration).
+/// A vulnerability left out of every number and list until expiresAt: everywhere, or only
+/// where the scope columns match (null = any, docs/adr/0025). Unique per vulnerability
+/// (case-insensitively) and scope, NULLS NOT DISTINCT (index in the migration).
 model VulnerabilitySuppression {
   id              String   @id @db.Uuid
   vulnerabilityId String
+  clusterId       String?  @db.Uuid
+  cluster         Cluster? @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  namespace       String?
+  image           String? // "registry/repository", or with ":tag"
+  packageName     String?
   expiresAt       DateTime
   description     String?
   createdAt       DateTime @default(now())

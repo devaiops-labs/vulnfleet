@@ -62,3 +62,7 @@ access or ID token, and an admin must be able to cut off a user immediately.
 - Safari does not accept `Secure` cookies on `http://localhost`; local development uses a
   Chromium-based browser or Firefox, or sets `SESSION_COOKIE_SECURE=false` (refused in
   production).
+
+## Update (0.10.0)
+
+Scripts use read-only API tokens instead of a session ([ADR 0026](0026-api-tokens.md)).
